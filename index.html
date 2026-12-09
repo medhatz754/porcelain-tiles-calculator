@@ -631,7 +631,8 @@ nav,.btn,.toast{display:none!important}
     candidates(room, tile).forEach(function (c) {
       var opts = {
         rects: rects, a: tile.a, b: tile.b, joint: (room.joint || 0) / 10,
-        pattern: c.pattern, rotation: c.rotation, ox: c.ox, oy: c.oy
+        pattern: c.pattern, rotation: c.rotation, ox: c.ox, oy: c.oy,
+        poly: (room.rects && room.rects.length) ? null : ((room.poly && room.poly.length >= 3) ? room.poly : null)
       };
       var res = countLayout(opts);
       if (!res.count) return;
@@ -1110,27 +1111,32 @@ nav,.btn,.toast{display:none!important}
   var P_ROOM = ['أوضة', 'أوضتين', 'أوض', 'أوضة'];
 
   /* ---------------- results ---------------- */
-  function offsetsFor(room, tile) {
-    if (room.align === 'center') {
-      var j = (Number(room.joint) || 0) / 10;
-      var rot = Number(room.rotation) === 90;
-      var ax = rot ? tile.b : tile.a, ay = rot ? tile.a : tile.b;
-      var bb = E.rectsBBox(E.roomRects(room));
-      var W = bb.x1 - bb.x0, H = bb.y1 - bb.y0;
-      var modX, modY;
-      if (room.pattern === 'herringbone') {
-        var L = Math.max(tile.a, tile.b), Wd = Math.min(tile.a, tile.b);
-        modX = (rot ? Wd : L) + (rot ? L : Wd) + j;
-        modY = (rot ? L : Wd) + j;
-      } else if (room.pattern === 'diagonal') {
-        modX = tile.a + j; modY = tile.b + j;
-      } else {
-        modX = ax + j; modY = ay + j;
-      }
-      return { ox: -((W % modX) / 2), oy: -((H % modY) / 2) };
+  function modulusFor(room, tile) {
+    var j = (Number(room.joint) || 0) / 10;
+    var rot = Number(room.rotation) === 90;
+    var ax = rot ? tile.b : tile.a, ay = rot ? tile.a : tile.b;
+    var modX, modY;
+    if (room.pattern === 'herringbone') {
+      var L = Math.max(tile.a, tile.b), Wd = Math.min(tile.a, tile.b);
+      modX = (rot ? Wd : L) + (rot ? L : Wd) + j;
+      modY = (rot ? L : Wd) + j;
+    } else if (room.pattern === 'diagonal') {
+      modX = tile.a + j; modY = tile.b + j;
+    } else {
+      modX = ax + j; modY = ay + j;
     }
-    if (room.align === 'custom') return { ox: Number(room.ox) || 0, oy: Number(room.oy) || 0 };
-    return { ox: 0, oy: 0 };
+    return { x: modX, y: modY };
+  }
+  function offsetsFor(room, tile) {
+    var a = room.align === 'corner' ? 'sw' : (room.align || 'sw');
+    if (a === 'custom') return { ox: Number(room.ox) || 0, oy: Number(room.oy) || 0 };
+    var m = modulusFor(room, tile);
+    var bb = E.rectsBBox(E.roomRects(room));
+    var W = bb.x1 - bb.x0, H = bb.y1 - bb.y0;
+    if (a === 'center') return { ox: -((W % m.x) / 2), oy: -((H % m.y) / 2) };
+    var ox = (a === 'se' || a === 'ne') ? (W % m.x) : 0;
+    var oy = (a === 'nw' || a === 'ne') ? (H % m.y) : 0;
+    return { ox: ox, oy: oy };
   }
   function resultFor(room) {
     var tile = tileOf(room), o = offsetsFor(room, tile);
@@ -1162,6 +1168,41 @@ nav,.btn,.toast{display:none!important}
   }
 
   /* ---------------- drawing ---------------- */
+  var START_NAMES = { sw: 'الركن الجنوبي الغربي', se: 'الركن الجنوبي الشرقي', nw: 'الركن الشمالي الغربي', ne: 'الركن الشمالي الشرقي', center: 'من النص', custom: 'مخصص' };
+  var START_COLOR = '#0f7b6c';
+
+  function startName(room) {
+    var a = room.align === 'corner' ? 'sw' : (room.align || 'sw');
+    return START_NAMES[a] || 'مخصص';
+  }
+  function startPoint(room, res, bb) {
+    var a = room.align === 'corner' ? 'sw' : (room.align || 'sw');
+    var o = res.opts || {};
+    var cx, cy, dx = 1, dy = 1;
+    if (a === 'custom') {
+      var tileLike = { a: o.a, b: o.b };
+      var m = modulusFor({ joint: (o.joint || 0) * 10, pattern: o.pattern, rotation: o.rotation }, tileLike);
+      cx = (o.ox || 0) + Math.ceil(((bb.x0 - (o.ox || 0)) / m.x) - 1e-9) * m.x;
+      cy = (o.oy || 0) + Math.ceil(((bb.y0 - (o.oy || 0)) / m.y) - 1e-9) * m.y;
+      cx = Math.min(Math.max(cx, bb.x0), bb.x1);
+      cy = Math.min(Math.max(cy, bb.y0), bb.y1);
+    } else if (a === 'center') {
+      cx = (bb.x0 + bb.x1) / 2; cy = (bb.y0 + bb.y1) / 2;
+    } else {
+      cx = (a === 'se' || a === 'ne') ? bb.x1 : bb.x0;
+      cy = (a === 'nw' || a === 'ne') ? bb.y1 : bb.y0;
+      dx = (a === 'se' || a === 'ne') ? -1 : 1;
+      dy = (a === 'nw' || a === 'ne') ? -1 : 1;
+    }
+    return { x: cx, y: cy, dx: dx, dy: dy };
+  }
+  function startLine(room, res) {
+    return '<p class="muted" style="font-size:.76rem;margin:6px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      '<span style="color:' + START_COLOR + ';font-weight:600">بداية التقسيم: ' + startName(room) + '</span>' +
+      '<span>·</span><span>القصص: <b>' + fmt(res.cut, 0) + '</b> ' + ar(res.cut, P_TILE) + '</span>' +
+      '<span class="muted">· اضغط على أي ركن في الرسمة تغيّر البداية</span></p>';
+  }
+
   function drawing(res, room) {
     var rects = res.rects, bb = E.rectsBBox(rects);
     var w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
@@ -1174,18 +1215,43 @@ nav,.btn,.toast{display:none!important}
       else t.parts.forEach(function (p) { cut += pathOf(p); });
     });
     var fs = Math.max(vw, vh) / 26;
+    var flipY = function (y) { return bb.y0 + bb.y1 - y; };
     var dimY = bb.y0 - padY * 0.42, dimX = bb.x0 - padX * 0.42;
     var roomPath = (room.poly && room.poly.length >= 3)
       ? 'M' + room.poly.map(function (p) { return p.x + ' ' + p.y; }).join('L') + 'Z'
       : rects.map(function (r) {
         return 'M' + r.x0 + ' ' + r.y0 + 'h' + (r.x1 - r.x0) + 'v' + (r.y1 - r.y0) + 'h' + (-(r.x1 - r.x0)) + 'Z';
       }).join('');
+
+    // start point marker
+    var sp = startPoint(room, res, bb);
+    var L = Math.min(w, h) * 0.28;
+    var ex = sp.x + sp.dx * L, ey = sp.y + sp.dy * L;
+    var ah = Math.max(6, fs * 0.55);
+    var nx = -sp.dy * ah * 0.5, ny = sp.dx * ah * 0.5;
+    var head = 'M' + ex + ' ' + ey + 'L' + (ex - sp.dx * ah + nx) + ' ' + (ey - sp.dy * ah + ny) +
+      'L' + (ex - sp.dx * ah - nx) + ' ' + (ey - sp.dy * ah - ny) + 'Z';
+    var handles = [['sw', bb.x0, bb.y0], ['se', bb.x1, bb.y0], ['nw', bb.x0, bb.y1], ['ne', bb.x1, bb.y1]].map(function (c) {
+      return '<circle cx="' + c[1] + '" cy="' + c[2] + '" r="' + (fs * 0.6) + '" fill="' + START_COLOR +
+        '" fill-opacity="0.10" stroke="' + START_COLOR + '" stroke-width="1.3" vector-effect="non-scaling-stroke" ' +
+        'style="cursor:pointer" data-act="pick-corner" data-c="' + c[0] + '"><title>ابدأ التقسيم من هنا</title></circle>';
+    }).join('');
+
     return '<svg viewBox="' + vx.toFixed(1) + ' ' + vy.toFixed(1) + ' ' + vw.toFixed(1) + ' ' + vh.toFixed(1) +
       '" role="img" aria-label="رسم التقسيط">' +
+      '<g transform="translate(0,' + (bb.y0 + bb.y1) + ') scale(1,-1)">' +
       '<path d="' + roomPath + '" fill="#faf6f0" stroke="none"/>' +
       '<path d="' + full + '" fill="var(--tile)" stroke="var(--tile-line)" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
       '<path d="' + cut + '" fill="var(--cut)" stroke="var(--cut-line)" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
       '<path d="' + roomPath + '" fill="none" stroke="var(--ink)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>' +
+      '<path d="M' + sp.x + ' ' + sp.y + 'L' + ex + ' ' + ey + '" stroke="' + START_COLOR +
+        '" stroke-width="2.6" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + head + '" fill="' + START_COLOR + '"/>' +
+      '<circle cx="' + sp.x + '" cy="' + sp.y + '" r="' + (ah * 0.32) + '" fill="' + START_COLOR + '"/>' +
+      '<text transform="translate(' + (ex + sp.dx * ah * 2.4) + ' ' + (ey + sp.dy * ah * 2.4) +
+        ') scale(1,-1)" font-size="' + (fs * 1.0) + '" text-anchor="middle" fill="' + START_COLOR +
+        '" font-family="system-ui,sans-serif" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="' +
+        (fs * 0.22) + '" stroke-linejoin="round">بداية التقسيم</text>' +
       '<g stroke="var(--muted)" stroke-width="1" vector-effect="non-scaling-stroke">' +
       '<path d="M' + bb.x0 + ' ' + dimY + 'H' + bb.x1 + '"/>' +
       '<path d="M' + bb.x0 + ' ' + (dimY - fs * 0.3) + 'V' + (dimY + fs * 0.3) + '"/>' +
@@ -1194,13 +1260,16 @@ nav,.btn,.toast{display:none!important}
       '<path d="M' + (dimX - fs * 0.3) + ' ' + bb.y0 + 'H' + (dimX + fs * 0.3) + '"/>' +
       '<path d="M' + (dimX - fs * 0.3) + ' ' + bb.y1 + 'H' + (dimX + fs * 0.3) + '"/>' +
       '</g>' +
-      '<text x="' + ((bb.x0 + bb.x1) / 2) + '" y="' + (dimY - fs * 0.45) + '" font-size="' + fs +
+      handles +
+      '</g>' +
+      '<text x="' + ((bb.x0 + bb.x1) / 2) + '" y="' + flipY(dimY - fs * 0.45) + '" font-size="' + fs +
       '" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif">' + fmt(w, 0) + ' cm</text>' +
-      '<text x="' + (dimX - fs * 0.55) + '" y="' + ((bb.y0 + bb.y1) / 2) + '" font-size="' + fs +
+      '<text x="' + (dimX - fs * 0.55) + '" y="' + flipY((bb.y0 + bb.y1) / 2) + '" font-size="' + fs +
       '" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif" transform="rotate(-90 ' +
-      (dimX - fs * 0.55) + ' ' + ((bb.y0 + bb.y1) / 2) + ')">' + fmt(h, 0) + ' cm</text>' +
+      (dimX - fs * 0.55) + ' ' + flipY((bb.y0 + bb.y1) / 2) + ')">' + fmt(h, 0) + ' cm</text>' +
       '</svg>';
   }
+
 
   /* ---------------- room card ---------------- */
   function roomCard(room) {
@@ -1302,10 +1371,11 @@ nav,.btn,.toast{display:none!important}
         '</select></div>' +
       '</div>' +
       '<div class="grid" style="margin-top:10px">' +
-        '<div class="f"><label>بداية التقسيط</label><select data-f="align" data-id="' + room.id + '">' +
-          '<option value="corner"' + (room.align === 'corner' ? ' selected' : '') + '>من الركن</option>' +
-          '<option value="center"' + (room.align === 'center' ? ' selected' : '') + '>متوسّط</option>' +
-          '<option value="custom"' + (room.align === 'custom' ? ' selected' : '') + '>مخصص</option>' +
+        '<div class="f"><label>بداية التقسيم</label><select data-f="align" data-id="' + room.id + '">' +
+          ['sw', 'se', 'nw', 'ne', 'center', 'custom'].map(function (a) {
+            var cur = room.align === 'corner' ? 'sw' : (room.align || 'sw');
+            return '<option value="' + a + '"' + (cur === a ? ' selected' : '') + '>' + START_NAMES[a] + '</option>';
+          }).join('') +
         '</select></div>' +
         (room.align === 'custom'
           ? '<div class="grid" style="gap:8px"><div class="f"><label>إزاحة أفقية (سم)</label><input type="number" inputmode="decimal" data-f="ox" data-id="' + room.id + '" value="' + fmt(room.ox, 1) + '"></div>' +
@@ -1324,7 +1394,7 @@ nav,.btn,.toast{display:none!important}
         (room.useDrawn ? ' checked' : '') + '> استخدم عدد البلاطات المرسومة على البلان (' + fmt(room.drawn.count, 0) + ')</label>' : '') +
       '<div class="kv" data-live="kv-' + room.id + '">' + kvLine(res, room) + '</div>' +
       sliverNote(res) +
-      '<div class="draw" data-live="draw-' + room.id + '">' + drawing(res, room) + drawLegend(res) + '</div>' +
+      '<div class="draw" data-live="draw-' + room.id + '">' + drawing(res, room) + drawLegend(res) + startLine(room, res) + '</div>' +
       '<div class="row">' +
         '<button class="btn" data-act="dup-room" data-id="' + room.id + '">تكرار</button>' +
         '<button class="btn ghost" data-act="del-room" data-id="' + room.id + '">حذف</button>' +
@@ -1470,7 +1540,7 @@ nav,.btn,.toast{display:none!important}
       '<button class="btn primary" data-act="run-opt" style="margin-top:10px">احسب أفضل تقسيط</button>' +
       '</div>' +
       '<div class="card"><div class="card-h"><h2>رسم التقسيط</h2><span class="hint">' + esc(room.name) + '</span></div>' +
-      '<div class="draw">' + drawing(res, room) + drawLegend(res) + '</div></div>';
+      '<div class="draw">' + drawing(res, room) + drawLegend(res) + startLine(room, res) + '</div></div>';
   }
 
   function optBox() {
@@ -1921,7 +1991,7 @@ nav,.btn,.toast{display:none!important}
       var kv = document.querySelector('[data-live="kv-' + room.id + '"]');
       if (kv) kv.innerHTML = kvLine(res, room);
       var dr = document.querySelector('[data-live="draw-' + room.id + '"]');
-      if (dr) dr.innerHTML = drawing(res, room) + drawLegend(res);
+      if (dr) dr.innerHTML = drawing(res, room) + drawLegend(res) + startLine(room, res);
     });
     save();
   }
@@ -1947,7 +2017,11 @@ nav,.btn,.toast{display:none!important}
     var el = ev.target.closest('[data-act]');
     if (!el) return;
     var act = el.dataset.act, id = el.dataset.id;
-    if (act === 'sel-room') { state.sel = id; render(); }
+    if (act === 'pick-corner') {
+      var pr = roomById(state.sel);
+      if (pr) { pr.align = el.dataset.c; lastOpts = []; render(); }
+    }
+    else if (act === 'sel-room') { state.sel = id; render(); }
     else if (act === 'sel-room-stay') { state.sel = id; lastOpts = []; render(); }
     else if (act === 'go-steps') { state.sel = id; view = 'steps'; lastOpts = []; render(); }
     else if (act === 'add-room') {
