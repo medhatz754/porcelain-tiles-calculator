@@ -1,0 +1,1786 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>حاسبة كميات البورسلين</title>
+<meta name="theme-color" content="#f6f4f1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="حاسبة البورسلين">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<meta name="description" content="حساب كميات بلاط البورسلين بالبلاطة والكرتونة والوزن، مع الهدر وتفصيل العد وأفضل تقسيط.">
+<style>
+:root{
+  --bg:#f6f4f1; --card:#fffefc; --ink:#1d1c1a; --muted:#736c63; --line:#e6e0d6;
+  --accent:#a4542f; --accent-soft:#f6e7dc; --ok:#2c6350; --warn:#b06a2c;
+  --tile:#efe9e0; --tile-line:#d8cfc2; --cut:#f3c690; --cut-line:#a9662c;
+  --radius:14px; --shadow:0 1px 2px rgba(29,28,26,.05), 0 8px 24px rgba(29,28,26,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
+  font-size:16px; line-height:1.5; -webkit-text-size-adjust:100%;
+  padding-bottom:148px;
+}
+.wrap{max-width:860px;margin:0 auto;padding:14px 14px 0}
+h1{font-size:1.32rem;line-height:1.25;margin:6px 0 4px;font-weight:700;letter-spacing:-.2px}
+h2{font-size:1rem;margin:0;font-weight:700}
+.sub{color:var(--muted);font-size:.86rem;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;margin-bottom:12px}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.card-h .hint{color:var(--muted);font-size:.78rem}
+.muted{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+/* nav */
+nav{position:fixed;inset-inline:0;bottom:0;background:rgba(255,254,252,.96);backdrop-filter:blur(8px);border-top:1px solid var(--line);display:flex;z-index:20;padding-bottom:calc(max(64px, env(safe-area-inset-bottom, 0px)) + 6px)}
+nav button{flex:1;background:none;border:0;padding:11px 4px 12px;font:inherit;font-size:.8rem;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+nav button.on{color:var(--accent);font-weight:700}
+nav button .ic{font-size:1.05rem;line-height:1}
+/* tiles row */
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:.85rem;color:var(--ink);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
+.chip small{color:var(--muted);font-weight:400}
+/* fields */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid.three{grid-template-columns:1fr 1fr 1fr}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f label{font-size:.76rem;color:var(--muted)}
+.f label b{color:var(--ink);font-weight:600}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:44px;width:100%}
+input:focus,select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+input[type=number]{font-variant-numeric:tabular-nums}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 4px 5px;font:inherit;font-size:.74rem;color:var(--ink);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;line-height:1.15}
+.seg button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
+.seg button svg{display:block}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+/* room card */
+.room{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden;background:#fff}
+.room.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.room-head{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;font:inherit;padding:12px;text-align:start;cursor:pointer;color:var(--ink)}
+.room-head .nm{font-weight:700;font-size:.95rem}
+.room-head .res{margin-inline-start:auto;font-size:.78rem;color:var(--muted);text-align:end;font-variant-numeric:tabular-nums}
+.room-body{padding:0 12px 12px}
+.kv{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}
+.kv span{background:var(--accent-soft);color:#7c3c1e;border-radius:8px;padding:3px 8px;font-size:.78rem;font-variant-numeric:tabular-nums}
+.kv span.g{background:#e7f0ea;color:#265a45}
+/* drawing */
+.draw{background:#fbf9f6;border:1px solid var(--line);border-radius:12px;padding:6px;margin:10px 0}
+.draw svg{display:block;width:100%;height:auto}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.74rem;color:var(--muted);padding:2px 4px 4px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-inline-end:4px;vertical-align:-1px}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:.84rem;font-variant-numeric:tabular-nums}
+th,td{text-align:start;padding:7px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:.72rem;white-space:nowrap}
+td{font-size:.82rem}
+tr:last-child td{border-bottom:0}
+tfoot td{font-weight:700;border-top:1px solid var(--line)}
+/* steps */
+ol.steps{margin:0;padding-inline-start:20px;font-size:.88rem}
+ol.steps li{margin-bottom:9px}
+ol.steps li b{color:var(--accent)}
+.formula{display:block;color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;margin-top:1px;direction:ltr;text-align:start}
+/* optimize */
+.opt{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:.84rem}
+.opt:last-child{border-bottom:0}
+.opt .hd{grid-column:1;grid-row:1;display:flex;align-items:center;gap:7px}
+.opt .tag{font-weight:700;white-space:nowrap}
+.opt .nums{grid-column:1;grid-row:2;color:var(--muted);font-variant-numeric:tabular-nums;font-size:.8rem}
+.opt .nums b{color:var(--ink);font-size:.92rem}
+.opt .btn{grid-column:2;grid-row:1 / span 2}
+.opt .best{background:#e7f0ea;color:#265a45;border-radius:6px;padding:1px 6px;font-size:.7rem;font-weight:700}
+/* buttons */
+.btn{font:inherit;font-size:.88rem;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:10px 14px;cursor:pointer;min-height:42px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn.ghost{background:none}
+.btn:active{transform:translateY(1px)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row.end{justify-content:flex-end}
+.spacer{flex:1}
+.tot{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#fbf9f6;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat .l{font-size:.74rem;color:var(--muted)}
+.stat .v{font-size:1.12rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:.72rem;font-weight:400;color:var(--muted)}
+.note{background:#fdf6ee;border:1px solid #f0dfc9;border-radius:10px;padding:9px 11px;font-size:.8rem;color:#7a5326;margin-top:8px}
+.toast{position:fixed;bottom:152px;inset-inline:0;margin:auto;width:max-content;max-width:88%;background:#1d1c1a;color:#fff;padding:9px 16px;border-radius:999px;font-size:.84rem;opacity:0;transition:opacity .2s;pointer-events:none;z-index:40}
+.toast.on{opacity:.95}
+details summary{cursor:pointer;font-size:.84rem;color:var(--accent);padding:4px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (min-width:900px){ .wrap{max-width:980px} }
+@media print{
+  nav,.btn,.toast{display:none!important}
+  body{background:#fff;padding:0}
+  .card{box-shadow:none;border:0;padding:0;margin:0 0 14px}
+  .room-body{display:block!important}
+}
+
+/* ---- DXF import sheet ---- */
+.sheet{position:fixed;inset:0;background:#fff;z-index:60;overflow:auto;display:none;-webkit-overflow-scrolling:touch}
+.sheet.on{display:block}
+.sheet-h{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;z-index:2}
+.sheet-h h2{font-size:1rem;margin:0}
+.sheet-b{padding:14px;max-width:860px;margin:0 auto 40px}
+.drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:22px 14px;text-align:center;background:#fbf9f6;cursor:pointer}
+.drop b{display:block;margin-bottom:4px}
+.drop input{margin-top:12px;font-size:.85rem}
+.dtbl{width:100%;border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums}
+.dtbl th,.dtbl td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:start}
+.dtbl tr.sel{background:#fdf6ee}
+.dtbl input[type=checkbox]{width:20px;min-height:20px;margin:0}
+.badge{background:#eef2f7;color:#33506b;border-radius:6px;padding:1px 6px;font-size:.7rem;white-space:nowrap}
+.badge.warn{background:#fdf1e4;color:#8a5a20}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>حاسبة كميات البورسلين</h1>
+  <p class="sub">عدّ بالبلاطة · هدر بالنسبة اللي تحددها · تفصيل تقدر تراجع وراه</p>
+  <div id="app"></div>
+</div>
+<nav>
+  <button data-view="rooms"><span class="ic">▦</span>الأوض</button>
+  <button data-view="totals"><span class="ic">Σ</span>الكميات</button>
+  <button data-view="steps"><span class="ic">≡</span>طريقة العد</button>
+</nav>
+<div class="toast" id="toast"></div>
+<div class="sheet" id="sheet"></div>
+<script>
+/* ============================================================
+   Tile quantity engine — pure geometry + counting, no DOM.
+   Units: centimetres. Angles in radians.
+   ============================================================ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TileEngine = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var EPS = 1e-6;
+  var MIN_PIECE_AREA = 1.0;   // cm2: a tile must overlap the room at least this much to count
+  var FULL_TOL = 0.004;       // 0.4% of the tile area counts as "full"
+
+  /* ---------- polygon helpers ---------- */
+  function polyArea(p) {
+    var s = 0;
+    for (var i = 0; i < p.length; i++) {
+      var q = p[(i + 1) % p.length];
+      s += p[i].x * q.y - q.x * p[i].y;
+    }
+    return Math.abs(s) / 2;
+  }
+  function polyBBox(p) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i < p.length; i++) {
+      if (p[i].x < x0) x0 = p[i].x;
+      if (p[i].y < y0) y0 = p[i].y;
+      if (p[i].x > x1) x1 = p[i].x;
+      if (p[i].y > y1) y1 = p[i].y;
+    }
+    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+  function rectsBBox(rects) {
+    var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    rects.forEach(function (r) {
+      b.x0 = Math.min(b.x0, r.x0); b.y0 = Math.min(b.y0, r.y0);
+      b.x1 = Math.max(b.x1, r.x1); b.y1 = Math.max(b.y1, r.y1);
+    });
+    return b;
+  }
+  function rectsArea(rects) {
+    return rects.reduce(function (s, r) { return s + Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0); }, 0);
+  }
+
+  function clipHalf(poly, inside, cut) {
+    var out = [];
+    for (var i = 0; i < poly.length; i++) {
+      var cur = poly[i], prev = poly[(i + poly.length - 1) % poly.length];
+      var ci = inside(cur), pi = inside(prev);
+      if (ci) {
+        if (!pi) out.push(cut(prev, cur));
+        out.push(cur);
+      } else if (pi) {
+        out.push(cut(prev, cur));
+      }
+    }
+    return out;
+  }
+  function lerpX(a, b, x) {
+    var t = (x - a.x) / (b.x - a.x);
+    return { x: x, y: a.y + (b.y - a.y) * t };
+  }
+  function lerpY(a, b, y) {
+    var t = (y - a.y) / (b.y - a.y);
+    return { x: a.x + (b.x - a.x) * t, y: y };
+  }
+  function clipPolyRect(poly, r) {
+    var p = poly;
+    p = clipHalf(p, function (q) { return q.x >= r.x0 - EPS; }, function (a, b) { return lerpX(a, b, r.x0); });
+    if (!p.length) return [];
+    p = clipHalf(p, function (q) { return q.x <= r.x1 + EPS; }, function (a, b) { return lerpX(a, b, r.x1); });
+    if (!p.length) return [];
+    p = clipHalf(p, function (q) { return q.y >= r.y0 - EPS; }, function (a, b) { return lerpY(a, b, r.y0); });
+    if (!p.length) return [];
+    p = clipHalf(p, function (q) { return q.y <= r.y1 + EPS; }, function (a, b) { return lerpY(a, b, r.y1); });
+    return p;
+  }
+
+  /* ---------- tile generation per pattern ---------- */
+  function rectPoly(x, y, w, h) {
+    return [{ x: x, y: y }, { x: x + w, y: y }, { x: x + w, y: y + h }, { x: x, y: y + h }];
+  }
+  function rotRect(cx, cy, w, h, ang) {
+    var hw = w / 2, hh = h / 2, c = Math.cos(ang), s = Math.sin(ang);
+    return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(function (v) {
+      return { x: cx + v[0] * c - v[1] * s, y: cy + v[0] * s + v[1] * c };
+    });
+  }
+
+  // pattern: 'straight' | 'bond' | 'diagonal' | 'herringbone'
+  // opts: {rects, a, b, joint, rotation (0|90), ox, oy}
+  function generate(opts) {
+    var a = opts.a, b = opts.b, j = opts.joint || 0;
+    var rot = opts.rotation === 90;
+    var ax = rot ? b : a, ay = rot ? a : b;
+    var rects = opts.rects;
+    var bb = rectsBBox(rects);
+    var ox = opts.ox || 0, oy = opts.oy || 0;
+    var out = [];
+    var i, k, m, n;
+
+    if (opts.pattern === 'straight' || opts.pattern === 'bond') {
+      var mx = ax + j, my = ay + j;
+      var i0 = Math.floor((bb.x0 - ox) / mx) - 1, i1 = Math.ceil((bb.x1 - ox) / mx) + 1;
+      var k0 = Math.floor((bb.y0 - oy) / my) - 1, k1 = Math.ceil((bb.y1 - oy) / my) + 1;
+      for (k = k0; k <= k1; k++) {
+        for (i = i0; i <= i1; i++) {
+          var shift = (opts.pattern === 'bond' && Math.abs(k) % 2 === 1) ? ax / 2 : 0;
+          out.push(rectPoly(ox + i * mx + shift, oy + k * my, ax, ay));
+        }
+      }
+      return out;
+    }
+
+    if (opts.pattern === 'diagonal') {
+      var ang = Math.PI / 4 * (rot ? -1 : 1);
+      var cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+      var mxx = a + j, myy = b + j;   // grid in the tile's own frame (length along frame-x)
+      // frame bbox: rotate room bbox corners by -ang about the centre
+      var cs = Math.cos(-ang), sn = Math.sin(-ang);
+      var fx0 = Infinity, fy0 = Infinity, fx1 = -Infinity, fy1 = -Infinity;
+      [[bb.x0, bb.y0], [bb.x1, bb.y0], [bb.x1, bb.y1], [bb.x0, bb.y1]].forEach(function (c) {
+        var dx = c[0] - cx, dy = c[1] - cy;
+        var fx = dx * cs - dy * sn, fy = dx * sn + dy * cs;
+        fx0 = Math.min(fx0, fx); fx1 = Math.max(fx1, fx);
+        fy0 = Math.min(fy0, fy); fy1 = Math.max(fy1, fy);
+      });
+      var fi0 = Math.floor((fx0 - ox) / mxx) - 1, fi1 = Math.ceil((fx1 - ox) / mxx) + 1;
+      var fk0 = Math.floor((fy0 - oy) / myy) - 1, fk1 = Math.ceil((fy1 - oy) / myy) + 1;
+      var ca = Math.cos(ang), sa = Math.sin(ang);
+      for (k = fk0; k <= fk1; k++) {
+        for (i = fi0; i <= fi1; i++) {
+          var fcx = ox + i * mxx + a / 2, fcy = oy + k * myy + b / 2;
+          out.push(rotRect(cx + fcx * ca - fcy * sa, cy + fcx * sa + fcy * ca, a, b, ang));
+        }
+      }
+      return out;
+    }
+
+    if (opts.pattern === 'herringbone') {
+      var L = Math.max(a, b), W = Math.min(a, b);
+      var Le = L + j, We = W + j;
+      var u, v;
+      if (!rot) { u = { x: Le + We, y: We }; v = { x: Le - We, y: -We }; }
+      else { u = { x: We, y: Le + We }; v = { x: -We, y: Le - We }; }
+      var det = u.x * v.y - u.y * v.x;
+      var mMin = Infinity, mMax = -Infinity, nMin = Infinity, nMax = -Infinity;
+      [[bb.x0, bb.y0], [bb.x1, bb.y0], [bb.x1, bb.y1], [bb.x0, bb.y1]].forEach(function (c) {
+        var px = c[0] - ox, py = c[1] - oy;
+        var mm = (px * v.y - py * v.x) / det;
+        var nn = (u.x * py - u.y * px) / det;
+        mMin = Math.min(mMin, mm); mMax = Math.max(mMax, mm);
+        nMin = Math.min(nMin, nn); nMax = Math.max(nMax, nn);
+      });
+      for (m = Math.floor(mMin) - 1; m <= Math.ceil(mMax) + 1; m++) {
+        for (n = Math.floor(nMin) - 1; n <= Math.ceil(nMax) + 1; n++) {
+          var bx = ox + m * u.x + n * v.x, by = oy + m * u.y + n * v.y;
+          if (!rot) {
+            out.push(rectPoly(bx, by, L, W));            // horizontal plank
+            out.push(rectPoly(bx + L, by, W, L));        // vertical plank
+          } else {
+            out.push(rectPoly(bx, by, W, L));
+            out.push(rectPoly(bx, by + L, L, W));
+          }
+        }
+      }
+      return out;
+    }
+    throw new Error('unknown pattern ' + opts.pattern);
+  }
+
+  /* ---------- count one layout ---------- */
+  function countLayout(opts) {
+    var a = opts.a, b = opts.b;
+    var tileArea = a * b;
+    var rects = opts.rects;
+    var polys = generate(opts);
+    var tiles = [];
+    var full = 0, cut = 0, used = 0, piecesArea = 0;
+    var cutList = [];
+
+    for (var t = 0; t < polys.length; t++) {
+      var poly = polys[t];
+      var pb = polyBBox(poly);
+      var bb = rectsBBox(rects);
+      if (pb.x1 < bb.x0 - EPS || pb.x0 > bb.x1 + EPS || pb.y1 < bb.y0 - EPS || pb.y0 > bb.y1 + EPS) continue;
+      var area = 0, parts = [];
+      for (var r = 0; r < rects.length; r++) {
+        var cp = clipPolyRect(poly, rects[r]);
+        if (cp.length >= 3) {
+          var ar = polyArea(cp);
+          if (ar > EPS) { area += ar; parts.push(cp); }
+        }
+      }
+      if (area < MIN_PIECE_AREA) continue;
+      used++;
+      piecesArea += area;
+      var isFull = Math.abs(area - tileArea) <= tileArea * FULL_TOL;
+      if (isFull) { full++; }
+      else {
+        cut++;
+        var pbb = polyBBox(parts[0]);
+        for (var pi = 1; pi < parts.length; pi++) {
+          var q = polyBBox(parts[pi]);
+          pbb.x0 = Math.min(pbb.x0, q.x0); pbb.x1 = Math.max(pbb.x1, q.x1);
+          pbb.y0 = Math.min(pbb.y0, q.y0); pbb.y1 = Math.max(pbb.y1, q.y1);
+        }
+        var pw = pbb.x1 - pbb.x0, ph = pbb.y1 - pbb.y0;
+        cutList.push({ w: pw, h: ph, area: area });
+        // usable offcut: largest rectangle left over from the same tile
+
+      }
+      tiles.push({ parts: parts, area: area, full: isFull, tile: poly });
+    }
+
+    return {
+      tiles: tiles,
+      count: used,
+      full: full,
+      cut: cut,
+      roomArea: rectsArea(rects),
+      piecesArea: piecesArea,
+      tileArea: tileArea,
+      cutList: cutList,
+      cutRows: summariseCuts(cutList),
+      minCut: cutList.length ? Math.min.apply(null, cutList.map(function (c) { return Math.min(c.w, c.h); })) : null,
+      cutPct: rectsArea(rects) > 0 ? (used * tileArea - rectsArea(rects)) / rectsArea(rects) * 100 : 0
+    };
+  }
+
+  /* ---------- cut list summary ---------- */
+  function summariseCuts(cutList) {
+    var map = {};
+    cutList.forEach(function (c) {
+      var w = Math.round(c.w * 10) / 10, h = Math.round(c.h * 10) / 10;
+      var key = w + 'x' + h;
+      if (!map[key]) map[key] = { w: w, h: h, count: 0, area: 0 };
+      map[key].count++; map[key].area += c.area;
+    });
+    var rows = Object.keys(map).map(function (k) { return map[k]; });
+    rows.sort(function (x, y) { return y.count - x.count || x.w - y.w; });
+    return rows;
+  }
+
+  /* ---------- offcut reuse estimate: first-fit-decreasing bin packing ---------- */
+  function packPieces(areas, capacity) {
+    var bins = [];
+    areas.slice().sort(function (x, y) { return y - x; }).forEach(function (a) {
+      for (var i = 0; i < bins.length; i++) {
+        if (bins[i] + a <= capacity + 1e-6) { bins[i] += a; return; }
+      }
+      bins.push(a);
+    });
+    return bins.length;
+  }
+
+  /* ---------- per-room result ---------- */
+  function roomResult(room, tile) {
+    var rects = roomRects(room);
+    var opts = {
+      rects: rects, a: tile.a, b: tile.b, joint: (room.joint || 0) / 10, // mm -> cm
+      pattern: room.pattern, rotation: room.rotation || 0,
+      ox: room.ox || 0, oy: room.oy || 0
+    };
+    var res = countLayout(opts);
+    var waste = room.wastage || 0;
+    res.reuseCount = res.full + packPieces(res.cutList.map(function (c) { return c.area; }), res.tileArea * 0.97);
+    res.useCount = room.reuse ? res.reuseCount : res.count;
+    res.drawnCount = (room.drawn && room.drawn.count) ? room.drawn.count : null;
+    if (room.useDrawn && res.drawnCount) res.useCount = res.drawnCount;
+    var withWaste = Math.ceil(res.useCount * (1 + waste / 100));
+    var perBox = Math.max(1, tile.perBox || 1);
+    var boxes = Math.ceil(withWaste / perBox);
+    var tileM2 = (tile.a * tile.b) / 10000;
+    var weight = withWaste * tileM2 * (tile.kgPerM2 || 0);
+    res.rects = rects;
+    res.opts = opts;
+    res.waste = waste;
+    res.withWaste = withWaste;
+    res.perBox = perBox;
+    res.boxes = boxes;
+    res.weight = weight;
+    res.boxWeight = perBox * tileM2 * (tile.kgPerM2 || 0);
+    res.tileM2 = tileM2;
+    res.cutRows = summariseCuts(res.cutList);
+    var sliverLimit = Math.max(5, Math.min(tile.a, tile.b) * 0.25);
+    res.sliverLimit = sliverLimit;
+    res.slivers = res.cutRows.filter(function (c) {
+      return Math.min(c.w, c.h) < sliverLimit - 0.01;
+    });
+    res.minCut = res.cutRows.length ? Math.min.apply(null, res.cutRows.map(function (c) { return Math.min(c.w, c.h); })) : null;
+    return res;
+  }
+
+  function roomRects(room) {
+    if (room.rects && room.rects.length) {
+      return room.rects.map(function (r) { return { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }; });
+    }
+    var w = room.w, h = room.h;
+    var rects = [{ x0: 0, y0: 0, x1: w, y1: h }];
+    if (room.lShape && room.w2 > 0 && room.h2 > 0) {
+      // second rectangle continues the room (L shape): hangs off the +x / -y side
+      rects.push({ x0: w, y0: h - room.h2, x1: w + room.w2, y1: h });
+    }
+    return rects;
+  }
+
+  /* ---------- optimisation ---------- */
+  function scoreOption(res, tile) {
+    var sliverLimit = Math.max(5, Math.min(tile.a, tile.b) * 0.25);
+    var slivers = res.cutRows.filter(function (c) { return Math.min(c.w, c.h) < sliverLimit - 0.01; })
+      .reduce(function (s, c) { return s + c.count; }, 0);
+    return {
+      slivers: slivers,
+      count: res.count,
+      cut: res.cut,
+      minCut: res.minCut,
+      // lower is better
+      score: res.count + res.cut * 0.25 + slivers * 3
+    };
+  }
+
+  function candidates(room, tile) {
+    var out = [];
+    var patterns = ['straight', 'bond', 'diagonal', 'herringbone'];
+    var maxSide = Math.max(tile.a, tile.b);
+    var rects = roomRects(room);
+    var bb = rectsBBox(rects);
+    var isSquare = Math.abs(tile.a - tile.b) < 0.5;
+
+    patterns.forEach(function (pat) {
+      if (pat === 'herringbone' && isSquare) return;
+      if (pat === 'herringbone' && Math.max(tile.a, tile.b) / Math.min(tile.a, tile.b) < 1.4) return;
+      var rotations = (pat === 'straight' || pat === 'bond') ? [0, 90] : [0, 90];
+      rotations.forEach(function (rot) {
+        var ax = rot === 90 ? tile.b : tile.a;
+        var ay = rot === 90 ? tile.a : tile.b;
+        var modX = (pat === 'diagonal' ? tile.a : ax) + (room.joint || 0) / 10;
+        var modY = (pat === 'diagonal' ? tile.b : ay) + (room.joint || 0) / 10;
+        var stepX = Math.max(2, modX / 8), stepY = Math.max(2, modY / 8);
+        var xs = [], ys = [];
+        if (pat === 'diagonal') {
+          // centre the pattern; offsets are in the tile frame
+          xs = [0, -modX / 2]; ys = [0, -modY / 2];
+          for (var x1 = -modX; x1 < 0; x1 += modX / 2) xs.push(x1);
+          for (var y1 = -modY; y1 < 0; y1 += modY / 2) ys.push(y1);
+        } else {
+          // corner, centred edges, and a scan
+          xs.push(0); ys.push(0);
+          xs.push(-((bb.x1 - bb.x0) % modX) / 2);
+          ys.push(-((bb.y1 - bb.y0) % modY) / 2);
+          for (var x2 = 0; x2 > -modX - 0.001; x2 -= stepX) xs.push(x2);
+          for (var y2 = 0; y2 > -modY - 0.001; y2 -= stepY) ys.push(y2);
+        }
+        xs.forEach(function (ox) {
+          ys.forEach(function (oy) {
+            out.push({ pattern: pat, rotation: rot, ox: ox, oy: oy });
+          });
+        });
+      });
+    });
+    return out;
+  }
+
+  function optimise(room, tile) {
+    var rects = roomRects(room);
+    var seen = {};
+    var results = [];
+    candidates(room, tile).forEach(function (c) {
+      var opts = {
+        rects: rects, a: tile.a, b: tile.b, joint: (room.joint || 0) / 10,
+        pattern: c.pattern, rotation: c.rotation, ox: c.ox, oy: c.oy
+      };
+      var res = countLayout(opts);
+      if (!res.count) return;
+      var sc = scoreOption(res, tile);
+      var key = [c.pattern, c.rotation, Math.round(res.count), Math.round(res.cut), Math.round(sc.slivers)].join('|');
+      if (seen[key]) return;
+      seen[key] = 1;
+      results.push({
+        pattern: c.pattern, rotation: c.rotation, ox: c.ox, oy: c.oy,
+        count: res.count, full: res.full, cut: res.cut, slivers: sc.slivers,
+        minCut: res.minCut, cutPct: res.cutPct, score: sc.score
+      });
+    });
+    results.sort(function (p, q) { return p.score - q.score; });
+    return results;
+  }
+
+  return {
+    generate: generate,
+    countLayout: countLayout,
+    roomResult: roomResult,
+    roomRects: roomRects,
+    rectsBBox: rectsBBox,
+    rectsArea: rectsArea,
+    optimise: optimise,
+    summariseCuts: summariseCuts,
+    packPieces: packPieces,
+    polyArea: polyArea,
+    polyBBox: polyBBox
+  };
+});
+
+</script>
+<script>
+/* ============================================================
+   DXF reader: closed polylines -> rooms, and drawn tile counting.
+   Pure functions, no DOM. Coordinates stay in drawing units here;
+   callers convert to cm with `unitFactor`.
+   ============================================================ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TileDXF = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var UNITS = { 1: { f: 2.54, name: 'بوصة' }, 2: { f: 30.48, name: 'قدم' }, 4: { f: 0.1, name: 'مم' },
+                5: { f: 1, name: 'سم' }, 6: { f: 100, name: 'م' } };
+
+  function bboxOf(pts) {
+    var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (var i = 0; i < pts.length; i++) {
+      b.x0 = Math.min(b.x0, pts[i].x); b.x1 = Math.max(b.x1, pts[i].x);
+      b.y0 = Math.min(b.y0, pts[i].y); b.y1 = Math.max(b.y1, pts[i].y);
+    }
+    return b;
+  }
+  function areaOf(pts) {
+    var s = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var q = pts[(i + 1) % pts.length];
+      s += pts[i].x * q.y - q.x * pts[i].y;
+    }
+    return Math.abs(s) / 2;
+  }
+  function sideLengths(pts) {
+    var out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var q = pts[(i + 1) % pts.length];
+      out.push(Math.hypot(q.x - pts[i].x, q.y - pts[i].y));
+    }
+    return out;
+  }
+
+  /* ---------------- parse ---------------- */
+  function parse(text) {
+    if (text.indexOf('\u0000') !== -1 && text.indexOf('\u0000') < 8000) {
+      return { binary: true, insunits: null, counts: {}, shapes: [], inserts: [], layers: {}, skipped: 0, pairCount: 0 };
+    }
+    var lines = text.split(/\r\n|\r|\n/);
+    var N = lines.length;
+    var res = { insunits: null, counts: {}, shapes: [], inserts: [], layers: {}, skipped: 0, pairCount: 0 };
+    var section = null, ent = null, poly = null;
+
+    function layer(name) {
+      name = name || '0';
+      if (!res.layers[name]) res.layers[name] = { name: name, shapes: 0, closed: 0, inserts: 0, insertsCount: 0, hatches: 0 };
+      return res.layers[name];
+    }
+    function bump(t) { res.counts[t] = (res.counts[t] || 0) + 1; }
+
+    function finishShape(pts, closed, lay, kind) {
+      if (!pts || pts.length < 3) { res.skipped++; return; }
+      var first = pts[0], last = pts[pts.length - 1];
+      if (!closed && Math.abs(first.x - last.x) < 1e-6 && Math.abs(first.y - last.y) < 1e-6) {
+        closed = true; pts = pts.slice(0, -1);
+      }
+      if (!closed || pts.length < 3) { res.skipped++; return; }
+      var b = bboxOf(pts);
+      var sides = sideLengths(pts);
+      res.shapes.push({
+        layer: lay || '0', kind: kind || 'poly', n: pts.length, pts: pts,
+        bbox: b, area: areaOf(pts), sides: sides,
+        minSide: Math.min.apply(null, sides), maxSide: Math.max.apply(null, sides)
+      });
+      var L = layer(lay); L.shapes++; L.closed++;
+    }
+
+    for (var i = 0; i + 1 < N; i += 2) {
+      var code = lines[i].trim();
+      var val = lines[i + 1];
+      if (code === '') continue;
+      res.pairCount++;
+      var c = parseInt(code, 10);
+      if (isNaN(c)) continue;
+
+      if (c === 0) {
+        // flush previous entity
+        if (ent) {
+          if (ent.type === 'LWPOLYLINE') {
+            finishShape(ent.pts, (ent.flags & 1) === 1, ent.layer, 'lwpolyline');
+          } else if (ent.type === 'POLYLINE') {
+            poly = ent;
+          } else if (ent.type === 'VERTEX') {
+            if (poly && ent.pts.length) poly.pts.push(ent.pts[0]);
+          } else if (ent.type === 'SEQEND') {
+            if (poly) { finishShape(poly.pts, (poly.flags & 1) === 1, poly.layer, 'polyline'); poly = null; }
+          } else if (ent.type === 'INSERT') {
+            var cols = ent.cols || 1, rows = ent.rows || 1;
+            var L = layer(ent.layer); L.inserts++; L.insertsCount += cols * rows;
+            res.inserts.push({ layer: ent.layer, name: ent.name || '', cols: cols, rows: rows, count: cols * rows });
+          } else if (ent.type === 'HATCH') {
+            layer(ent.layer).hatches++;
+          }
+        }
+        var v = (val || '').trim();
+        if (v === 'SECTION') { section = 'pending'; ent = null; continue; }
+        if (v === 'ENDSEC') { section = null; ent = null; continue; }
+        if (v === 'EOF') break;
+        if (section === 'ENTITIES') bump(v);
+        ent = { type: v, layer: null, flags: 0, pts: [], x: 0, y: 0, cols: 1, rows: 1, name: '' };
+        if (v === 'VERTEX') ent.pts = [];
+        continue;
+      }
+
+      if (section === 'pending' && c === 2) { section = val.trim(); ent = null; continue; }
+
+      if (section === 'HEADER' && c === 9 && val.trim() === '$INSUNITS') {
+        // value follows as code 70 on a later pair; read ahead
+        var j = i + 2;
+        while (j + 1 < N && lines[j].trim() !== '70') j += 2;
+        if (j + 1 < N) res.insunits = parseInt(lines[j + 1], 10);
+        continue;
+      }
+
+      if (section !== 'ENTITIES' || !ent) continue;
+
+      if (c === 8) ent.layer = val.trim();
+      else if (c === 70) ent.flags = parseInt(val, 10) || 0;
+      else if (c === 10) {
+        var x = parseFloat(val);
+        if (ent.type === 'LWPOLYLINE') ent.pts.push({ x: x, y: 0 });
+        else if (ent.type === 'VERTEX') ent.pts = [{ x: x, y: 0 }];
+        else ent.x = x;
+      } else if (c === 20) {
+        var y = parseFloat(val);
+        if (ent.type === 'LWPOLYLINE' && ent.pts.length) ent.pts[ent.pts.length - 1].y = y;
+        else if (ent.type === 'VERTEX' && ent.pts.length) ent.pts[0].y = y;
+        else ent.y = y;
+      } else if (c === 2) ent.name = val.trim();
+      else if (c === 71) ent.cols = parseInt(val, 10) || 1;
+      else if (c === 72) ent.rows = parseInt(val, 10) || 1;
+    }
+    // last entity
+    if (ent && ent.type === 'LWPOLYLINE') finishShape(ent.pts, (ent.flags & 1) === 1, ent.layer, 'lwpolyline');
+    if (poly) finishShape(poly.pts, (poly.flags & 1) === 1, poly.layer, 'polyline');
+    return res;
+  }
+
+  /* ---------------- units ---------------- */
+  function detectUnit(parsed) {
+    if (parsed.insunits && UNITS[parsed.insunits]) return { factor: UNITS[parsed.insunits].f, name: UNITS[parsed.insunits].name, source: 'insunits' };
+    // infer from the typical room size
+    var sizes = [];
+    parsed.shapes.forEach(function (s) {
+      var w = s.bbox.x1 - s.bbox.x0, h = s.bbox.y1 - s.bbox.y0;
+      var m = Math.max(w, h);
+      if (s.area > 0 && m > 0) sizes.push(m);
+    });
+    sizes.sort(function (a, b) { return a - b; });
+    var med = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0;
+    if (med >= 800) return { factor: 0.1, name: 'مم', source: 'guess' };
+    if (med >= 80) return { factor: 1, name: 'سم', source: 'guess' };
+    if (med > 0) return { factor: 100, name: 'م', source: 'guess' };
+    return { factor: 1, name: 'سم', source: 'default' };
+  }
+
+  /* ---------------- geometry: rectilinear decomposition ---------------- */
+  function pointInPoly(px, py, pts) {
+    var inside = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function isAxisAligned(pts) {
+    for (var i = 0; i < pts.length; i++) {
+      var q = pts[(i + 1) % pts.length];
+      if (Math.abs(q.x - pts[i].x) > 1e-6 && Math.abs(q.y - pts[i].y) > 1e-6) return false;
+    }
+    return true;
+  }
+  function isRect(pts) {
+    if (pts.length !== 4) return false;
+    if (!isAxisAligned(pts)) return false;
+    return true;
+  }
+  // decompose an axis-aligned polygon into disjoint rectangles (drawing units)
+  function decompose(pts) {
+    var xs = [], ys = [];
+    pts.forEach(function (p) {
+      if (xs.indexOf(p.x) < 0) xs.push(p.x);
+      if (ys.indexOf(p.y) < 0) ys.push(p.y);
+    });
+    xs.sort(function (a, b) { return a - b; });
+    ys.sort(function (a, b) { return a - b; });
+    var rects = [];
+    for (var j = 0; j + 1 < ys.length; j++) {
+      var run = null;
+      for (var i = 0; i + 1 < xs.length; i++) {
+        var cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2;
+        var inside = pointInPoly(cx, cy, pts);
+        if (inside) {
+          if (run === null) run = { x0: xs[i], x1: xs[i + 1], y0: ys[j], y1: ys[j + 1] };
+          else run.x1 = xs[i + 1];
+        } else if (run) { rects.push(run); run = null; }
+      }
+      if (run) rects.push(run);
+    }
+    var total = rects.reduce(function (s, r) { return s + (r.x1 - r.x0) * (r.y1 - r.y0); }, 0);
+    return { rects: rects, area: total };
+  }
+
+  // shape -> room geometry in cm, translated so the bbox min is (0,0)
+  function toRoomGeometry(shape, factor) {
+    var pts = shape.pts.map(function (p) { return { x: p.x * factor, y: p.y * factor }; });
+    var b = bboxOf(pts);
+    var w = b.x1 - b.x0, h = b.y1 - b.y0;
+    var out = { w: w, h: h, rects: null, exact: false, area: shape.area * factor * factor, kind: 'complex' };
+    if (isRect(pts)) {
+      out.kind = 'rect';
+      out.rects = [{ x0: 0, y0: 0, x1: w, y1: h }];
+      out.exact = true;
+    } else if (isAxisAligned(pts)) {
+      var d = decompose(pts);
+      var polyArea = areaOf(pts);
+      if (d.rects.length && Math.abs(d.area - polyArea) <= Math.max(1, polyArea * 0.005)) {
+        out.kind = 'rectilinear';
+        out.rects = d.rects.map(function (r) {
+          return { x0: r.x0 - b.x0, y0: r.y0 - b.y0, x1: r.x1 - b.x0, y1: r.y1 - b.y0 };
+        });
+        out.exact = true;
+      }
+    }
+    return out;
+  }
+
+  /* ---------------- drawn tile counting ---------------- */
+  function tileCandidates(parsed, layerName, factor, opts) {
+    opts = opts || {};
+    var minSide = opts.minSide || 3;    // cm
+    var maxSide = opts.maxSide || 260;  // cm
+    var map = {}, total = 0;
+    parsed.shapes.forEach(function (s) {
+      if (layerName && s.layer !== layerName) return;
+      if (s.n !== 4) return;
+      var s1 = s.sides[0], s2 = s.sides[1], s3 = s.sides[2], s4 = s.sides[3];
+      // rectangle test: opposite sides equal, perpendicular
+      var tol = Math.max(0.02, Math.max(s1, s2) * 0.02);
+      if (Math.abs(s1 - s3) > tol || Math.abs(s2 - s4) > tol) return;
+      var a = s1 * factor, b = s2 * factor;
+      if (a < minSide || b < minSide || a > maxSide || b > maxSide) return;
+      var key = Math.round(a * 10) / 10 + 'x' + Math.round(b * 10) / 10;
+      if (!map[key]) map[key] = { w: Math.round(a * 10) / 10, h: Math.round(b * 10) / 10, count: 0 };
+      map[key].count++; total++;
+    });
+    var rows = Object.keys(map).map(function (k) { return map[k]; });
+    rows.sort(function (x, y) { return y.count - x.count; });
+    return { sizes: rows, total: total };
+  }
+
+  /* ---------------- repeated tile grid detection ---------------- */
+  /* Shapes that are instances of a repeated same-size rectangle on one layer are a drawn
+     tiling, not rooms. Used only to keep them out of the default room selection. */
+  function gridIndices(parsed, factor, opts) {
+    opts = opts || {};
+    var minCount = opts.minCount || 5;
+    var maxSide = opts.maxSide || 180;    // cm, long side of a tile
+    var maxArea = opts.maxArea || 1.9;    // m2
+    var byLayer = {};
+    parsed.shapes.forEach(function (s, i) {
+      if (s.closed === false) return;
+      var g = toRoomGeometry(s, factor);
+      if (Math.max(g.w, g.h) > maxSide) return;
+      if (g.area / 10000 > maxArea) return;
+      var key = Math.round(Math.min(g.w, g.h)) + 'x' + Math.round(Math.max(g.w, g.h));
+      var L = byLayer[s.layer] || (byLayer[s.layer] = {});
+      if (!L[key]) L[key] = { n: 0, idx: [] };
+      L[key].n++; L[key].idx.push(i);
+    });
+    var mask = {}, count = 0, layers = {};
+    Object.keys(byLayer).forEach(function (ln) {
+      var L = byLayer[ln];
+      Object.keys(L).forEach(function (k) {
+        if (L[k].n < minCount) return;
+        layers[ln] = true;
+        L[k].idx.forEach(function (i) { mask[i] = true; count++; });
+      });
+    });
+    return { mask: mask, count: count, layers: layers };
+  }
+
+  return {
+    parse: parse, detectUnit: detectUnit, toRoomGeometry: toRoomGeometry,
+    tileCandidates: tileCandidates, gridIndices: gridIndices, decompose: decompose, isRect: isRect,
+    isAxisAligned: isAxisAligned, areaOf: areaOf, bboxOf: bboxOf, UNITS: UNITS
+  };
+});
+
+</script>
+<script>
+/* ============================================================
+   UI layer — vanilla JS, no dependencies.
+   ============================================================ */
+(function () {
+  'use strict';
+  var E = window.TileEngine;
+  var DXF = window.TileDXF;
+  var LS = 'tilecalc.v1';
+  var view = (function () {
+    var h = (location.hash || '').replace('#', '');
+    return (h === 'totals' || h === 'steps') ? h : 'rooms';
+  })();
+  var lastOpts = [];
+  var dxfState = null;
+
+  var PATTERNS = [
+    { id: 'straight', name: 'مستقيم', en: 'Straight' },
+    { id: 'bond', name: 'ربط إنجليزي', en: 'Running bond' },
+    { id: 'diagonal', name: 'قطري 45°', en: 'Diagonal' },
+    { id: 'herringbone', name: 'مكس', en: 'Herringbone' }
+  ];
+  var PAT_NAME = { straight: 'مستقيم', bond: 'ربط إنجليزي', diagonal: 'قطري 45°', herringbone: 'مكس' };
+
+  /* ---------------- state ---------------- */
+  function uid(p) { return (p || 'id') + Math.random().toString(36).slice(2, 7); }
+
+  function seed() {
+    return {
+      v: 1,
+      tiles: [
+        { id: 't1', name: 'بورسلين 60×120', a: 60, b: 120, thickness: 9.5, perBox: 2, kgPerM2: 24 },
+        { id: 't2', name: 'بورسلين 60×60', a: 60, b: 60, thickness: 9.5, perBox: 4, kgPerM2: 22 },
+        { id: 't3', name: 'بورسلين 30×60', a: 30, b: 60, thickness: 8.5, perBox: 6, kgPerM2: 21 }
+      ],
+      rooms: [
+        { id: 'r1', name: 'ريسبشن', tileId: 't1', w: 500, h: 400, lShape: false, w2: 0, h2: 0,
+          pattern: 'herringbone', joint: 2, wastage: 10, rotation: 0, align: 'center', ox: 0, oy: 0, reuse: false },
+        { id: 'r2', name: 'حمام', tileId: 't3', w: 200, h: 150, lShape: false, w2: 0, h2: 0,
+          pattern: 'straight', joint: 2, wastage: 10, rotation: 0, align: 'center', ox: 0, oy: 0, reuse: false },
+        { id: 'r3', name: 'مطبخ', tileId: 't2', w: 320, h: 280, lShape: false, w2: 0, h2: 0,
+          pattern: 'diagonal', joint: 2, wastage: 7, rotation: 0, align: 'corner', ox: 0, oy: 0, reuse: false }
+      ],
+      sel: 'r1'
+    };
+  }
+  var state = load();
+  (function () {
+    var m = /[?&]sel=([A-Za-z0-9_-]+)/.exec(location.search);
+    if (m && roomById(m[1])) state.sel = m[1];
+  })();
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(LS);
+      if (!raw) return seed();
+      var s = JSON.parse(raw);
+      if (!s || !s.rooms || !s.tiles || !s.rooms.length) return seed();
+      return s;
+    } catch (e) { return seed(); }
+  }
+  function save() {
+    try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function tileOf(room) {
+    var t = state.tiles.filter(function (x) { return x.id === room.tileId; })[0];
+    return t || state.tiles[0];
+  }
+  function roomById(id) { return state.rooms.filter(function (r) { return r.id === id; })[0]; }
+  function selected() { return roomById(state.sel) || state.rooms[0]; }
+
+  /* ---------------- formatting ---------------- */
+  function fmt(n, d) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    d = d === undefined ? 1 : d;
+    return Number(n.toFixed(d)).toLocaleString('en-US', { maximumFractionDigits: d });
+  }
+
+  /* ---------------- arabic plurals ---------------- */
+  function ar(n, f) {
+    n = Math.abs(Math.round(n));
+    if (n === 1) return f[0];
+    if (n === 2) return f[1];
+    if (n >= 3 && n <= 10) return f[2];
+    return f[3];
+  }
+  var P_TILE = ['بلاطة', 'بلاطتين', 'بلاطات', 'بلاطة'];
+  var P_BOX = ['كرتونة', 'كرتونتين', 'كراتين', 'كرتونة'];
+  var P_COL = ['عمود', 'عمودين', 'أعمدة', 'عمود'];
+  var P_ROW = ['صف', 'صفين', 'صفوف', 'صف'];
+  var P_ROOM = ['أوضة', 'أوضتين', 'أوض', 'أوضة'];
+
+  /* ---------------- results ---------------- */
+  function offsetsFor(room, tile) {
+    if (room.align === 'center') {
+      var j = (Number(room.joint) || 0) / 10;
+      var rot = Number(room.rotation) === 90;
+      var ax = rot ? tile.b : tile.a, ay = rot ? tile.a : tile.b;
+      var bb = E.rectsBBox(E.roomRects(room));
+      var W = bb.x1 - bb.x0, H = bb.y1 - bb.y0;
+      var modX, modY;
+      if (room.pattern === 'herringbone') {
+        var L = Math.max(tile.a, tile.b), Wd = Math.min(tile.a, tile.b);
+        modX = (rot ? Wd : L) + (rot ? L : Wd) + j;
+        modY = (rot ? L : Wd) + j;
+      } else if (room.pattern === 'diagonal') {
+        modX = tile.a + j; modY = tile.b + j;
+      } else {
+        modX = ax + j; modY = ay + j;
+      }
+      return { ox: -((W % modX) / 2), oy: -((H % modY) / 2) };
+    }
+    if (room.align === 'custom') return { ox: Number(room.ox) || 0, oy: Number(room.oy) || 0 };
+    return { ox: 0, oy: 0 };
+  }
+  function resultFor(room) {
+    var tile = tileOf(room), o = offsetsFor(room, tile);
+    var copy = {};
+    for (var k in room) copy[k] = room[k];
+    copy.ox = o.ox; copy.oy = o.oy;
+    return E.roomResult(copy, tile);
+  }
+
+  function dim(a, b) {
+    return '<span dir="ltr" style="unicode-bidi:isolate">' + fmt(a, 0) + '×' + fmt(b, 0) + '</span>';
+  }
+
+  /* ---------------- pattern previews ---------------- */
+  function miniPattern(pattern, rot) {
+    var isHB = pattern === 'herringbone';
+    var a = isHB ? 14 : 11, b = isHB ? 7 : 8;
+    var rects = [{ x0: 0, y0: 0, x1: 34, y1: 24 }];
+    var res = E.countLayout({ rects: rects, a: a, b: b, joint: 0.7, pattern: pattern, rotation: rot ? 90 : 0, ox: 0, oy: 0 });
+    var d = '';
+    res.tiles.forEach(function (t) { t.parts.forEach(function (p) { d += pathOf(p); }); });
+    return '<svg width="34" height="24" viewBox="-1 -1 36 26" aria-hidden="true"><path d="' + d +
+      '" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>';
+  }
+  function pathOf(p) {
+    var s = 'M' + p[0].x.toFixed(2) + ' ' + p[0].y.toFixed(2);
+    for (var i = 1; i < p.length; i++) s += 'L' + p[i].x.toFixed(2) + ' ' + p[i].y.toFixed(2);
+    return s + 'Z';
+  }
+
+  /* ---------------- drawing ---------------- */
+  function drawing(res, room) {
+    var rects = res.rects, bb = E.rectsBBox(rects);
+    var w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
+    var padX = Math.max(w, h) * 0.14 + 10, padY = padX;
+    var vx = bb.x0 - padX, vy = bb.y0 - padY, vw = w + padX * 2, vh = h + padY * 2;
+    var full = '', cut = '';
+    res.tiles.forEach(function (t) {
+      if (t.full) full += pathOf(t.parts[0]);
+      else t.parts.forEach(function (p) { cut += pathOf(p); });
+    });
+    var fs = Math.max(vw, vh) / 26;
+    var dimY = bb.y0 - padY * 0.42, dimX = bb.x0 - padX * 0.42;
+    var roomPath = rects.map(function (r) {
+      return 'M' + r.x0 + ' ' + r.y0 + 'h' + (r.x1 - r.x0) + 'v' + (r.y1 - r.y0) + 'h' + (-(r.x1 - r.x0)) + 'Z';
+    }).join('');
+    return '<svg viewBox="' + vx.toFixed(1) + ' ' + vy.toFixed(1) + ' ' + vw.toFixed(1) + ' ' + vh.toFixed(1) +
+      '" role="img" aria-label="رسم التقسيط">' +
+      '<path d="' + roomPath + '" fill="#faf6f0" stroke="none"/>' +
+      '<path d="' + full + '" fill="var(--tile)" stroke="var(--tile-line)" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + cut + '" fill="var(--cut)" stroke="var(--cut-line)" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + roomPath + '" fill="none" stroke="var(--ink)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>' +
+      '<g stroke="var(--muted)" stroke-width="1" vector-effect="non-scaling-stroke">' +
+      '<path d="M' + bb.x0 + ' ' + dimY + 'H' + bb.x1 + '"/>' +
+      '<path d="M' + bb.x0 + ' ' + (dimY - fs * 0.3) + 'V' + (dimY + fs * 0.3) + '"/>' +
+      '<path d="M' + bb.x1 + ' ' + (dimY - fs * 0.3) + 'V' + (dimY + fs * 0.3) + '"/>' +
+      '<path d="M' + dimX + ' ' + bb.y0 + 'V' + bb.y1 + '"/>' +
+      '<path d="M' + (dimX - fs * 0.3) + ' ' + bb.y0 + 'H' + (dimX + fs * 0.3) + '"/>' +
+      '<path d="M' + (dimX - fs * 0.3) + ' ' + bb.y1 + 'H' + (dimX + fs * 0.3) + '"/>' +
+      '</g>' +
+      '<text x="' + ((bb.x0 + bb.x1) / 2) + '" y="' + (dimY - fs * 0.45) + '" font-size="' + fs +
+      '" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif">' + fmt(w, 0) + ' cm</text>' +
+      '<text x="' + (dimX - fs * 0.55) + '" y="' + ((bb.y0 + bb.y1) / 2) + '" font-size="' + fs +
+      '" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif" transform="rotate(-90 ' +
+      (dimX - fs * 0.55) + ' ' + ((bb.y0 + bb.y1) / 2) + ')">' + fmt(h, 0) + ' cm</text>' +
+      '</svg>';
+  }
+
+  /* ---------------- room card ---------------- */
+  function roomCard(room) {
+    var tile = tileOf(room), res = resultFor(room);
+    var isSel = room.id === state.sel;
+    var html = '<div class="room' + (isSel ? ' sel' : '') + '" data-room="' + room.id + '">' +
+      '<button class="room-head" data-act="sel-room" data-id="' + room.id + '">' +
+      '<span class="nm">' + esc(room.name) + '</span>' +
+      '<span class="res" data-live="res-' + room.id + '">' + resLine(res) + '</span>' +
+      '</button>';
+    if (isSel) html += '<div class="room-body">' + roomEditor(room, tile, res) + '</div>';
+    return html + '</div>';
+  }
+  function resLine(res) {
+    return fmt(res.withWaste, 0) + ' ' + ar(res.withWaste, P_TILE) + ' · ' +
+      fmt(res.boxes, 0) + ' ' + ar(res.boxes, P_BOX) + ' · ' + fmt(res.weight, 0) + ' كجم';
+  }
+
+  function roomEditor(room, tile, res) {
+    var ratio = Math.max(tile.a, tile.b) / Math.min(tile.a, tile.b);
+    var hbOk = ratio > 1.94 && ratio < 2.06;
+    var opts = PATTERNS.map(function (p) {
+      var dis = (p.id === 'herringbone' && !hbOk);
+      return '<button data-act="pattern" data-id="' + room.id + '" data-pattern="' + p.id + '"' +
+        (room.pattern === p.id ? ' class="on"' : '') + (dis ? ' disabled' : '') + '>' +
+        miniPattern(p.id, false) + '<span>' + p.name + '</span></button>';
+    }).join('');
+
+    var tileOpts = state.tiles.map(function (t) {
+      return '<option value="' + t.id + '"' + (t.id === room.tileId ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+    }).join('');
+
+    return '' +
+      '<div class="grid">' +
+        '<div class="f"><label>اسم الأوضة</label><input data-f="name" data-id="' + room.id + '" value="' + esc(room.name) + '"></div>' +
+        '<div class="f"><label>نوع البلاطة</label><select data-f="tileId" data-id="' + room.id + '">' + tileOpts + '</select></div>' +
+      '</div>' +
+      ((room.rects || room.areaNote) ? importedBlock(room, res) :
+        '<div class="grid" style="margin-top:10px">' +
+        '<div class="f"><label>الطول <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="w" data-id="' + room.id + '" value="' + room.w + '"></div>' +
+        '<div class="f"><label>العرض <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="h" data-id="' + room.id + '" value="' + room.h + '"></div>' +
+      '</div>' +
+      '<label class="row" style="margin-top:10px;font-size:.82rem;gap:8px"><input type="checkbox" data-f="lShape" data-id="' + room.id + '" style="width:20px;min-height:20px"' +
+        (room.lShape ? ' checked' : '') + '> الأوضة على شكل L (جزء تاني)</label>' +
+      (room.lShape ? '<p class="muted" style="font-size:.74rem;margin:6px 0 0">الجزء التاني بيتضاف على جنب الأوضة، وآخره مع آخر الأوضة.</p><div class="grid" style="margin-top:8px">' +
+        '<div class="f"><label>عرض الجزء التاني <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="w2" data-id="' + room.id + '" value="' + room.w2 + '"></div>' +
+        '<div class="f"><label>طول الجزء التاني <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="h2" data-id="' + room.id + '" value="' + room.h2 + '"></div>' +
+        '</div>' : '')) +
+      '<div class="f" style="margin-top:12px"><label>نوع الترصيص</label><div class="seg">' + opts + '</div></div>' +
+      (room.pattern === 'herringbone' && !hbOk ? '<div class="note">المكس (هيرنجبون) بيشتغل على بلاطة نسبة ١:٢ (زي ٦٠×١٢٠ أو ٣٠×٦٠). المقاس الحالي نسبة ' + fmt(ratio, 2) + ':1.</div>' : '') +
+      '<div class="grid three" style="margin-top:10px">' +
+        '<div class="f"><label>الفاصل <b>(مم)</b></label><input type="number" inputmode="decimal" data-f="joint" data-id="' + room.id + '" value="' + room.joint + '"></div>' +
+        '<div class="f"><label>الهدر <b>(%)</b></label><input type="number" inputmode="decimal" data-f="wastage" data-id="' + room.id + '" value="' + room.wastage + '"></div>' +
+        '<div class="f"><label>اتجاه البلاطة</label><select data-f="rotation" data-id="' + room.id + '">' +
+          '<option value="0"' + (room.rotation === 0 ? ' selected' : '') + '>مع الطول</option>' +
+          '<option value="90"' + (room.rotation === 90 ? ' selected' : '') + '>مع العرض</option>' +
+        '</select></div>' +
+      '</div>' +
+      '<div class="grid" style="margin-top:10px">' +
+        '<div class="f"><label>بداية التقسيط</label><select data-f="align" data-id="' + room.id + '">' +
+          '<option value="corner"' + (room.align === 'corner' ? ' selected' : '') + '>من الركن</option>' +
+          '<option value="center"' + (room.align === 'center' ? ' selected' : '') + '>متوسّط</option>' +
+          '<option value="custom"' + (room.align === 'custom' ? ' selected' : '') + '>مخصص</option>' +
+        '</select></div>' +
+        (room.align === 'custom'
+          ? '<div class="grid" style="gap:8px"><div class="f"><label>إزاحة أفقية (سم)</label><input type="number" inputmode="decimal" data-f="ox" data-id="' + room.id + '" value="' + fmt(room.ox, 1) + '"></div>' +
+            '<div class="f"><label>إزاحة رأسية (سم)</label><input type="number" inputmode="decimal" data-f="oy" data-id="' + room.id + '" value="' + fmt(room.oy, 1) + '"></div></div>'
+          : '<div></div>') +
+      '</div>' +
+      '<div class="row" style="margin-top:8px">' +
+        '<span class="muted" style="font-size:.76rem">هدر سريع:</span>' +
+        [5, 7, 10, 15].map(function (w) {
+          return '<button class="chip' + (Number(room.wastage) === w ? ' on' : '') + '" data-act="wastage" data-id="' + room.id + '" data-w="' + w + '">' + w + '%</button>';
+        }).join('') +
+      '</div>' +
+      '<label class="row" style="margin-top:10px;font-size:.82rem;gap:8px"><input type="checkbox" data-f="reuse" data-id="' + room.id + '" style="width:20px;min-height:20px"' +
+        (room.reuse ? ' checked' : '') + '> ترشيد القصاصات (تستعمل البواقي بدل ما ترميها)</label>' +
+      (room.drawn ? '<label class="row" style="margin-top:10px;font-size:.82rem;gap:8px"><input type="checkbox" data-f="useDrawn" data-id="' + room.id + '" style="width:20px;min-height:20px"' +
+        (room.useDrawn ? ' checked' : '') + '> استخدم عدد البلاطات المرسومة على البلان (' + fmt(room.drawn.count, 0) + ')</label>' : '') +
+      '<div class="kv" data-live="kv-' + room.id + '">' + kvLine(res, room) + '</div>' +
+      sliverNote(res) +
+      '<div class="draw" data-live="draw-' + room.id + '">' + drawing(res, room) + drawLegend(res) + '</div>' +
+      '<div class="row">' +
+        '<button class="btn" data-act="dup-room" data-id="' + room.id + '">تكرار</button>' +
+        '<button class="btn ghost" data-act="del-room" data-id="' + room.id + '">حذف</button>' +
+        '<span class="spacer"></span>' +
+        '<button class="btn primary" data-act="go-steps" data-id="' + room.id + '">طريقة العد وأفضل تقسيط</button>' +
+      '</div>';
+  }
+
+  function kvLine(res, room) {
+    var out = '<span>' + fmt(res.count, 0) + ' ' + ar(res.count, P_TILE) + ' قبل الهدر</span>' +
+      '<span class="g">' + fmt(res.withWaste, 0) + ' ' + ar(res.withWaste, P_TILE) + ' بالهدر</span>' +
+      '<span>' + fmt(res.boxes, 0) + ' ' + ar(res.boxes, P_BOX) + '</span>' +
+      '<span>' + fmt(res.weight, 0) + ' كجم</span>' +
+      '<span>' + fmt(res.roomArea / 10000, 2) + ' م²</span>';
+    if (room.reuse) out += '<span class="g">ترشيد: ' + fmt(res.reuseCount, 0) + ' بلاطة</span>';
+    return out;
+  }
+  function sliverNote(res) {
+    if (!res.slivers || !res.slivers.length) return '';
+    var tot = res.slivers.reduce(function (a, c) { return a + c.count; }, 0);
+    return '<div class="note">في ' + fmt(tot, 0) + ' ' + ar(tot, P_TILE) + ' بقص رفيع (أقل من ' + fmt(res.sliverLimit, 0) +
+      ' سم). القص الرفيع بيتكسر في التركيب، جرّب «أفضل تقسيط» أو غيّر بداية التقسيط.</div>';
+  }
+  function drawLegend(res) {
+    return '<div class="legend"><span><i style="background:var(--tile);border:1px solid var(--tile-line)"></i>بلاطة كاملة ' +
+      fmt(res.full, 0) + '</span><span><i style="background:var(--cut);border:1px solid var(--cut-line)"></i>مقصوصة ' +
+      fmt(res.cut, 0) + '</span><span>أصغر قص: ' + (res.minCut === null ? '—' : fmt(res.minCut, 1) + ' سم') + '</span></div>';
+  }
+
+  /* ---------------- views ---------------- */
+  function viewRooms() {
+    var html = '<div class="card"><div class="card-h"><h2>الأوض</h2><span class="hint">' + state.rooms.length + ' ' + ar(state.rooms.length, P_ROOM) + '</span></div>' +
+      '<button class="btn" data-act="open-dxf" style="width:100%;margin-bottom:10px">استيراد أوض من AutoCAD (DXF)</button>' +
+      state.rooms.map(roomCard).join('') +
+      '<button class="btn" data-act="add-room" style="width:100%">+ أضف أوضة</button></div>' +
+      '<div class="card"><div class="card-h"><h2>أصناف البلاط</h2><span class="hint">المقاس والكرتونة والوزن</span></div>' +
+      tileList() + '</div>' + helpCard();
+    return html;
+  }
+
+  function tileList() {
+    var html = state.tiles.map(function (t) {
+      var open = state.editTile === t.id;
+      return '<div class="room' + (open ? ' sel' : '') + '">' +
+        '<button class="room-head" data-act="edit-tile" data-id="' + t.id + '">' +
+        '<span class="nm">' + esc(t.name) + '</span>' +
+        '<span class="res">' + dim(t.a, t.b) + ' سم · ' + fmt(t.perBox, 0) + '/كرتونة</span></button>' +
+        (open ? '<div class="room-body"><div class="grid three">' +
+          '<div class="f"><label>الطول (سم)</label><input type="number" inputmode="decimal" data-t="a" data-id="' + t.id + '" value="' + t.a + '"></div>' +
+          '<div class="f"><label>العرض (سم)</label><input type="number" inputmode="decimal" data-t="b" data-id="' + t.id + '" value="' + t.b + '"></div>' +
+          '<div class="f"><label>السماكة (مم)</label><input type="number" inputmode="decimal" data-t="thickness" data-id="' + t.id + '" value="' + t.thickness + '"></div>' +
+          '</div><div class="grid three" style="margin-top:8px">' +
+          '<div class="f"><label>عدد في الكرتونة</label><input type="number" inputmode="decimal" data-t="perBox" data-id="' + t.id + '" value="' + t.perBox + '"></div>' +
+          '<div class="f"><label>وزن المتر (كجم/م²)</label><input type="number" inputmode="decimal" data-t="kgPerM2" data-id="' + t.id + '" value="' + t.kgPerM2 + '"></div>' +
+          '<div class="f"><label>اسم الصنف</label><input data-t="name" data-id="' + t.id + '" value="' + esc(t.name) + '"></div>' +
+          '</div><div class="row" style="margin-top:10px"><span class="muted" style="font-size:.78rem">مساحة البلاطة ' +
+          fmt((t.a * t.b) / 10000, 3) + ' م² · وزن الكرتونة ' + fmt(t.perBox * (t.a * t.b) / 10000 * t.kgPerM2, 1) + ' كجم</span></div></div>' : '') +
+        '</div>';
+    }).join('');
+    return html + '<button class="btn" data-act="add-tile" style="width:100%">+ أضف صنف</button>';
+  }
+
+  function helpCard() {
+    return '<div class="card"><details><summary>إزاي تستخدمها وإزاي بتعدّ</summary>' +
+      '<div style="font-size:.86rem;line-height:1.6;margin-top:8px">' +
+      '<p style="margin:0 0 8px"><b>الخطوات:</b> اكتب مقاس الأوضة ومقاس البلاطة، اختار نوع الترصيص، حدد نسبة الهدر، وشوف الكميات في تبويب «الكميات» وراجع الحساب في «طريقة العد».</p>' +
+      '<p style="margin:0 0 8px"><b>العدّ:</b> كل بلاطة بتلمس الأوضة بتتحسب بلاطة كاملة، كاملة كانت أو مقصوصة. بعدها بنضيف الهدر اللي تحدده، والكراتين = البلاطات ÷ عدد الكرتونة (بالتقريب لفوق).</p>' +
+      '<p style="margin:0 0 8px"><b>على الموبايل:</b> افتح الملف في كروم، من القائمة اختار «إضافة إلى الشاشة الرئيسية». بيشتغل أوفلاين، والبيانات بتتحفظ على جهازك.</p>' +
+      '<p style="margin:0"><b>مش موجود دلوقتي:</b> الأعمدة والفتحات والمناور، توزيع القصاصات بين الأوض، والأسعار.</p>' +
+      '</div></details></div>';
+  }
+
+  function viewTotals() {
+    var rows = {}, order = [];
+    state.rooms.forEach(function (room) {
+      var t = tileOf(room), res = resultFor(room);
+      if (!rows[t.id]) { rows[t.id] = { t: t, rooms: [], count: 0, withWaste: 0, boxes: 0, weight: 0, area: 0 }; order.push(t.id); }
+      var g = rows[t.id];
+      g.rooms.push(room.name); g.count += res.count; g.withWaste += res.withWaste;
+      g.boxes += res.boxes; g.weight += res.weight; g.area += res.roomArea / 10000;
+    });
+    var T = { count: 0, withWaste: 0, boxes: 0, weight: 0, area: 0 };
+    var body = order.map(function (id) {
+      var g = rows[id];
+      T.count += g.count; T.withWaste += g.withWaste; T.boxes += g.boxes; T.weight += g.weight; T.area += g.area;
+      return '<tr><td><b>' + esc(g.t.name) + '</b><br><span class="muted">' + dim(g.t.a, g.t.b) + ' سم</span></td>' +
+        '<td>' + fmt(g.count, 0) + '</td><td><b>' + fmt(g.withWaste, 0) + '</b></td><td>' + fmt(g.boxes, 0) + '</td>' +
+        '<td>' + fmt(g.weight, 0) + '</td><td>' + fmt(g.area, 2) + '</td></tr>';
+    }).join('');
+    var perRoom = state.rooms.map(function (room) {
+      var res = resultFor(room), t = tileOf(room);
+      return '<tr><td>' + esc(room.name) + '<br><span class="muted">' + esc(t.name) + ' · ' + PAT_NAME[room.pattern] + '</span></td>' +
+        '<td>' + fmt(res.roomArea / 10000, 2) + '</td><td>' + fmt(res.count, 0) + '</td><td>' + fmt(res.withWaste, 0) + '</td>' +
+        '<td>' + fmt(res.boxes, 0) + '</td><td>' + fmt(res.weight, 0) + '</td></tr>';
+    }).join('');
+
+    return '<div class="card"><div class="card-h"><h2>إجمالي الكميات</h2><span class="hint">بالهدر المحدد لكل أوضة</span></div>' +
+      '<div class="tot" style="margin-bottom:12px">' +
+      stat('إجمالي البلاطات', fmt(T.withWaste, 0), 'بلاطة') +
+      stat('إجمالي الكراتين', fmt(T.boxes, 0), 'كرتونة') +
+      stat('إجمالي الوزن', fmt(T.weight, 0), 'كجم') +
+      stat('إجمالي المساحة', fmt(T.area, 2), 'م²') +
+      '</div>' +
+      '<table><thead><tr><th>الصنف</th><th>بلاطات</th><th>+هدر</th><th>كراتين</th><th>كجم</th><th>م²</th></tr></thead>' +
+      '<tbody>' + body + '</tbody>' +
+      '<tfoot><tr><td>الإجمالي</td><td>' + fmt(T.count, 0) + '</td><td>' + fmt(T.withWaste, 0) + '</td><td>' + fmt(T.boxes, 0) + '</td><td>' + fmt(T.weight, 0) + '</td><td>' + fmt(T.area, 2) + '</td></tr></tfoot></table>' +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" data-act="copy">نسخ جدول الكميات</button>' +
+      '<button class="btn" data-act="print">طباعة / PDF</button></div>' +
+      '<div class="note">الكميات محسوبة بالبلاطة: كل بلاطة بتلمس الأوضة بتتحسب بلاطة كاملة، إلا لو فعّلت «ترشيد القصاصات» في الأوضة.</div>' +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h2>تفصيل الأوض</h2><span class="hint">' + state.rooms.length + ' أوضة</span></div>' +
+      '<table><thead><tr><th>الأوضة</th><th>م²</th><th>بلاطات</th><th>+هدر</th><th>كراتين</th><th>كجم</th></tr></thead><tbody>' +
+      perRoom + '</tbody></table></div>';
+  }
+  function stat(l, v, u) {
+    return '<div class="stat"><div class="l">' + l + '</div><div class="v">' + v + ' <small>' + u + '</small></div></div>';
+  }
+
+  function viewSteps() {
+    var room = selected();
+    var tile = tileOf(room), res = resultFor(room);
+    var switcher = state.rooms.map(function (r) {
+      return '<button class="chip' + (r.id === room.id ? ' on' : '') + '" data-act="sel-room-stay" data-id="' + r.id + '">' + esc(r.name) + '</button>';
+    }).join('');
+
+    var cutRows = res.cutRows.slice(0, 8).map(function (c) {
+      return '<tr><td><span dir="ltr" style="unicode-bidi:isolate">' + fmt(c.w, 1) + '×' + fmt(c.h, 1) + '</span> سم</td><td>' + fmt(c.count, 0) + '</td><td>' + fmt(c.area / 10000, 3) + '</td></tr>';
+    }).join('');
+
+    return '<div class="card"><div class="card-h"><h2>طريقة العد</h2><span class="hint">' + esc(room.name) + ' · ' + PAT_NAME[room.pattern] + '</span></div>' +
+      '<div class="chips" style="margin-bottom:12px">' + switcher + '</div>' +
+      '<ol class="steps">' + stepsFor(room, tile, res) + '</ol>' +
+      '<div class="note">كل رقم فوق مأخوذ من نفس الحساب اللي بيرسم التقسيط، فلو راجعت بالآلة الحاسبة لازم توصل لنفس النتيجة.</div>' +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h2>قطع القص</h2><span class="hint">' + res.cut + ' بلاطة مقصوصة</span></div>' +
+      (res.cutRows.length ? '<table><thead><tr><th>مقاس القطعة</th><th>العدد</th><th>م²</th></tr></thead><tbody>' + cutRows + '</tbody></table>' : '<p class="muted" style="font-size:.85rem">مفيش قص في التقسيط ده.</p>') +
+      (res.cutRows.length > 8 ? '<p class="muted" style="font-size:.78rem;margin:6px 0 0">وأكثر من كده بـ ' + (res.cutRows.length - 8) + ' مقاس.</p>' : '') +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h2>أفضل تقسيط</h2><span class="hint">أقل بلاطات وأقل قص رفيع</span></div>' +
+      '<p class="muted" style="font-size:.82rem;margin:0 0 10px">بيقارن كل أنواع الترصيص والاتجاهات وبدايات مختلفة، ويرتبهم بعدد البلاطات وبعدد القصصات. الحالي: <b>' + fmt(res.count, 0) + ' بلاطة</b>.</p>' +
+      '<div id="optBox">' + optBox() + '</div>' +
+      '<button class="btn primary" data-act="run-opt" style="margin-top:10px">احسب أفضل تقسيط</button>' +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h2>رسم التقسيط</h2><span class="hint">' + esc(room.name) + '</span></div>' +
+      '<div class="draw">' + drawing(res, room) + drawLegend(res) + '</div></div>';
+  }
+
+  function optBox() {
+    if (!lastOpts.length) return '<p class="muted" style="font-size:.82rem">لسه محسبناش. اضغط الزرار.</p>';
+    var cur = resultFor(selected());
+    return lastOpts.slice(0, 4).map(function (o, i) {
+      return '<div class="opt"><div class="hd"><span class="tag">' + PAT_NAME[o.pattern] + (o.rotation === 90 ? ' ↻' : '') + '</span>' +
+        (i === 0 ? '<span class="best">أقل كمية</span>' : '') + '</div>' +
+        '<div class="nums"><b>' + fmt(o.count, 0) + '</b> ' + ar(o.count, P_TILE) + ' · ' + fmt(o.cut, 0) + ' قص · ' +
+        (o.minCut === null ? 'بدون قص' : 'أقل قص ' + fmt(o.minCut, 1) + ' سم') + '</div>' +
+        '<button class="btn" data-act="apply-opt" data-i="' + i + '">طبّق</button></div>';
+    }).join('');
+  }
+
+  function bestPerPattern(list) {
+    var seen = {}, out = [];
+    list.forEach(function (o) { if (!seen[o.pattern]) { seen[o.pattern] = 1; out.push(o); } });
+    return out;
+  }
+
+  /* ---------------- steps ---------------- */
+  function stepsFor(room, tile, res) {
+    var s = [];
+    var j = (Number(room.joint) || 0) / 10;
+    var rot = Number(room.rotation) === 90;
+    var ax = rot ? tile.b : tile.a, ay = rot ? tile.a : tile.b;
+    var rects = res.rects, bb = E.rectsBBox(rects);
+    var single = rects.length === 1;
+    var areaM2 = res.roomArea / 10000;
+
+    s.push(st('المساحة الصافية',
+      single ? fmt(room.w, 1) + ' × ' + fmt(room.h, 1) + ' = ' + fmt(areaM2, 2) + ' م²'
+             : 'مجموع الجزأين = ' + fmt(areaM2, 2) + ' م²',
+      single ? fmt(room.w, 1) + ' x ' + fmt(room.h, 1) + ' cm = ' + fmt(areaM2, 2) + ' m2'
+             : 'rect1 + rect2 = ' + fmt(areaM2, 2) + ' m2'));
+
+    s.push(st('مقاس البلاطة والفاصل',
+      fmt(tile.a, 1) + ' × ' + fmt(tile.b, 1) + ' سم · فاصل ' + fmt(room.joint, 1) + ' مم → الموديول ' +
+      fmt(ax + j, 1) + ' × ' + fmt(ay + j, 1) + ' سم',
+      (tile.a) + ' x ' + (tile.b) + ' cm, joint ' + fmt(room.joint, 1) + ' mm'));
+
+    var drawn = room.useDrawn && res.drawnCount;
+    if (drawn) {
+      s.push(st('العدد من الرسم',
+        'البلاطات المرسومة على البلان: <b>' + fmt(res.drawnCount, 0) + ' ' + ar(res.drawnCount, P_TILE) + '</b>' +
+        (room.drawn && room.drawn.layer ? ' · لاير ' + esc(room.drawn.layer) : ''),
+        'drawn tiles on the plan = ' + res.drawnCount));
+      s.push(st('تحقّق بالمساحة',
+        fmt(res.drawnCount, 0) + ' × ' + fmt(res.tileArea / 10000, 3) + ' = ' + fmt(res.drawnCount * res.tileArea / 10000, 2) +
+        ' م² مقابل ' + fmt(areaM2, 2) + ' م² للأوضة → زيادة ' + fmt(res.cutPct, 1) + '%',
+        fmt(res.cutPct, 1) + '% over the room area'));
+    } else if (single && (room.pattern === 'straight' || room.pattern === 'bond')) {
+      var modX = ax + j, modY = ay + j;
+      var mx = axisMath(room.w, Number(room.ox) || 0, modX, ax);
+      var my = axisMath(room.h, Number(room.oy) || 0, modY, ay);
+      s.push(st('عدد الأعمدة (على الطول)',
+        fmt(room.w, 1) + ' ÷ ' + fmt(modX, 2) + ' = ' + fmt(room.w / modX, 2) + ' → <b>' + mx.n + ' ' + ar(mx.n, P_COL) + '</b>' +
+        cutNote(mx, ax, ar(mx.n, P_COL)), fmt(room.w, 1) + ' / ' + fmt(modX, 2) + ' = ' + fmt(room.w / modX, 2) + ' -> ' + mx.n));
+      s.push(st('عدد الصفوف (على العرض)',
+        fmt(room.h, 1) + ' ÷ ' + fmt(modY, 2) + ' = ' + fmt(room.h / modY, 2) + ' → <b>' + my.n + ' ' + ar(my.n, P_ROW) + '</b>' +
+        cutNote(my, ay, ar(my.n, P_ROW)), fmt(room.h, 1) + ' / ' + fmt(modY, 2) + ' = ' + fmt(room.h / modY, 2) + ' -> ' + my.n));
+      if (room.pattern === 'bond') s.push(st('الربط الإنجليزي', 'كل صف متزحزح نص بلاطة (' + fmt(ax / 2, 1) + ' سم)، فالأعمدة بتبدأ من ' + fmt(ax / 2, 1) + ' سم في الصفوف الفردية. العدد النهائي من الرسم.', 'bond offset ' + fmt(ax / 2, 1) + ' cm'));
+      s.push(st('عدد البلاطات قبل الهدر',
+        '<b>' + fmt(res.count, 0) + ' ' + ar(res.count, P_TILE) + '</b> = ' + fmt(res.full, 0) + ' كاملة + ' + fmt(res.cut, 0) + ' مقصوصة',
+        res.full + ' full + ' + res.cut + ' cut = ' + res.count));
+    } else {
+      s.push(st('شبكة الترصيص',
+        room.pattern === 'diagonal' ? 'ميل 45° · الموديول ' + fmt(tile.a + j, 1) + ' × ' + fmt(tile.b + j, 1) + ' سم'
+          : room.pattern === 'herringbone' ? 'مكس (هيرنجبون) · الطول ' + fmt(Math.max(tile.a, tile.b), 1) + ' × العرض ' + fmt(Math.min(tile.a, tile.b), 1) + ' سم'
+          : 'مستقيم · الموديول ' + fmt(tile.a + j, 1) + ' × ' + fmt(tile.b + j, 1) + ' سم',
+        room.pattern));
+      s.push(st('عدد البلاطات من الرسم',
+        (rects.length > 1 ? 'الشكل متقسم ' + rects.length + ' مستطيل. ' : '') +
+        'عدد البلاطات اللي بتلمس الأوضة = <b>' + fmt(res.count, 0) + ' ' + ar(res.count, P_TILE) + '</b> = ' + fmt(res.full, 0) + ' كاملة + ' + fmt(res.cut, 0) + ' مقصوصة',
+        res.full + ' + ' + res.cut + ' = ' + res.count));
+      s.push(st('تحقّق بالمساحة',
+        fmt(res.count, 0) + ' × ' + fmt(res.tileArea / 10000, 3) + ' = ' + fmt(res.count * res.tileArea / 10000, 2) +
+        ' م² مقابل ' + fmt(areaM2, 2) + ' م² للأوضة → زيادة ' + fmt(res.cutPct, 1) + '% (قص)',
+        fmt(res.cutPct, 1) + '% cutting allowance'));
+    }
+
+    s.push(st('القص',
+      res.cutRows.length
+        ? 'أصغر قص ' + fmt(res.minCut, 1) + ' سم · أكبر عدد قطع بمقاس واحد: ' + fmt(res.cutRows[0].w, 1) + '×' + fmt(res.cutRows[0].h, 1) + ' سم (' + fmt(res.cutRows[0].count, 0) + ' ' + ar(res.cutRows[0].count, P_TILE) + ')'
+        : 'مفيش قص، التقسيط واقع على بلاطات كاملة',
+      'min cut ' + fmt(res.minCut, 1) + ' cm'));
+
+    if (room.reuse) {
+      s.push(st('ترشيد القصاصات',
+        'بدل ما كل قطعة تاخد بلاطة، رصّينا القطع المتبقية على بعض: <b>' + fmt(res.reuseCount, 0) + ' ' + ar(res.reuseCount, P_TILE) + '</b> بدل ' + fmt(res.count, 0),
+        'reuse estimate: ' + res.reuseCount));
+    }
+
+    var base = res.useCount;
+    s.push(st('الهدر ' + fmt(room.wastage, 0) + '%',
+      fmt(base, 0) + ' × ' + fmt(1 + room.wastage / 100, 2) + ' = ' + fmt(base * (1 + room.wastage / 100), 2) + ' → <b>' + fmt(res.withWaste, 0) + ' ' + ar(res.withWaste, P_TILE) + '</b>',
+      base + ' x ' + fmt(1 + room.wastage / 100, 2) + ' -> ceil = ' + res.withWaste));
+
+    s.push(st('الكراتين',
+      fmt(res.withWaste, 0) + ' ÷ ' + fmt(tile.perBox, 0) + ' = ' + fmt(res.withWaste / tile.perBox, 2) + ' → <b>' + fmt(res.boxes, 0) + ' ' + ar(res.boxes, P_BOX) + '</b>',
+      res.withWaste + ' / ' + tile.perBox + ' -> ' + res.boxes));
+
+    s.push(st('الوزن',
+      fmt(res.withWaste, 0) + ' × ' + fmt(res.tileM2, 3) + ' م² × ' + fmt(tile.kgPerM2, 1) + ' كجم/م² = <b>' + fmt(res.weight, 1) + ' كجم</b>',
+      res.withWaste + ' x ' + fmt(res.tileM2, 3) + ' x ' + tile.kgPerM2 + ' = ' + fmt(res.weight, 1)));
+
+    return s.join('');
+  }
+  function st(t, body, formula) {
+    return '<li><span>' + t + ': </span>' + body + '<span class="formula">' + formula + '</span></li>';
+  }
+  function cutNote(m, dim, noun) {
+    if (m.n <= 0) return '';
+    var parts = [];
+    if (m.firstPiece < dim - 0.05) parts.push('الأول مقصوص ' + fmt(m.firstPiece, 1) + ' سم');
+    if (m.lastPiece < dim - 0.05) parts.push('الأخير مقصوص ' + fmt(m.lastPiece, 1) + ' سم');
+    return parts.length ? ' · ' + noun + ': ' + parts.join(' · ') : ' · كله كامل';
+  }
+  function axisMath(len, ox, mod, dim) {
+    var i0 = Math.floor((0 - ox) / mod);
+    var i1 = Math.floor((len - 1e-6 - ox) / mod);
+    var n = Math.max(0, i1 - i0 + 1);
+    return { n: n, i0: i0, i1: i1, firstPiece: Math.min(dim, ox + i0 * mod + dim), lastPiece: Math.min(dim, len - (ox + i1 * mod)) };
+  }
+
+  function importedBlock(room, res) {
+    if (room.rects && room.rects.length) {
+      var kindTxt = room.shapeKind === 'rectilinear' ? 'شكل L أو متعدد' : 'مستطيل';
+      return '<div class="kv" style="margin-top:10px"><span>من DXF</span><span>' + kindTxt + '</span>' +
+        '<span>' + room.rects.length + ' مستطيل</span><span>' + fmt(res.roomArea / 10000, 2) + ' م²</span>' +
+        '<span><span dir="ltr">' + fmt(room.w, 1) + '×' + fmt(room.h, 1) + '</span> سم (المحيط)</span></div>' +
+        '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="flatten-room" data-id="' + room.id + '">حوّلها لمستطيل</button></div>';
+    }
+    var pct = room.areaNote.real > 0 ? (room.areaNote.bbox - room.areaNote.real) / room.areaNote.real * 100 : 0;
+    return '<div class="kv" style="margin-top:10px"><span>من DXF</span><span>شكل معقد</span>' +
+      '<span><span dir="ltr">' + fmt(room.w, 1) + '×' + fmt(room.h, 1) + '</span> سم (المستطيل المحيط)</span>' +
+      '<span>' + fmt(room.areaNote.real, 2) + ' م² مساحة الشكل</span></div>' +
+      '<div class="note">الشكل مش متعامد على المحاور، فالعد على المستطيل المحيط ' + fmt(room.areaNote.bbox, 2) +
+      ' م² بدل ' + fmt(room.areaNote.real, 2) + ' م²، يعني زيادة في المساحة حوالي ' + fmt(pct, 1) +
+      '%. الأدق إنك تقسّمه في أوتوكاد لمستطيلات مقفولة وتستورده تاني، أو تخصم الفرق من العدد.</div>' +
+      '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="flatten-room" data-id="' + room.id + '">امسح التنبيه وعدّه كمستطيل</button></div>';
+  }
+
+  /* ---------------- DXF sheet ---------------- */
+  function openDxf() {
+    dxfState = null;
+    renderSheet();
+    document.getElementById('sheet').classList.add('on');
+  }
+  function closeSheet() {
+    document.getElementById('sheet').classList.remove('on');
+    document.getElementById('sheet').innerHTML = '';
+    dxfState = null;
+  }
+  function renderSheet() {
+    var el = document.getElementById('sheet');
+    el.innerHTML = sheetHTML();
+  }
+  function sheetHTML() {
+    var head = '<div class="sheet-h"><h2>استيراد من AutoCAD</h2><button class="btn" data-act="close-dxf">إغلاق</button></div>';
+    if (!dxfState) {
+      return head + '<div class="sheet-b">' +
+        '<p class="muted" style="font-size:.85rem;margin:0 0 12px">في أوتوكاد: Save As ثم DXF، أي إصدار من 2013 وطالع. الملف بيتقرا في المتصفح، ومش بيتبعت لأي سيرفر.</p>' +
+        '<label class="drop"><b>اختار ملف DXF</b><span class="muted" style="font-size:.8rem">أو اسحب الملف على المكان ده</span>' +
+        '<input type="file" accept=".dxf,application/dxf,text/plain" data-dxf="file"></label>' +
+        '<p class="muted" style="font-size:.78rem;margin-top:12px">بيقرا LWPOLYLINE و POLYLINE المقفولة، وبيعدّ الـINSERT والـHATCH عشان تعرف إيه اللي في الملف.</p>' +
+        '</div>';
+    }
+    var p = dxfState.parsed, u = dxfState.unit;
+    var allLayers = Object.keys(p.layers).sort(function (a, b) {
+      return (p.layers[b].closed || 0) - (p.layers[a].closed || 0);
+    });
+    var layerChips = allLayers.map(function (ln) {
+      var L = p.layers[ln];
+      if (!L.shapes && !L.inserts && !L.hatches) return '';
+      var on = dxfState.layers[ln] ? ' on' : '';
+      var isGrid = dxfState.grid && dxfState.grid.layers[ln];
+      return '<button class="chip' + on + '" data-act="dxf-layer" data-layer="' + esc(ln) + '">' + esc(ln) +
+        ' <small>' + L.closed + ' مقفول' + (isGrid ? ' · شبكة بلاط' : '') + '</small></button>';
+    }).join('');
+
+    var rows = [], count = 0;
+    for (var i = 0; i < p.shapes.length && count < 200; i++) {
+      var s = p.shapes[i];
+      if (Object.keys(dxfState.layers).length && !dxfState.layers[s.layer]) continue;
+      var g = DXF.toRoomGeometry(s, u.factor);
+      if (g.w < 20 || g.h < 20) continue;
+      count++;
+      rows.push('<tr' + (dxfState.sel[i] ? ' class="sel"' : '') + '><td><input type="checkbox" data-act="dxf-shape" data-i="' + i + '"' +
+        (dxfState.sel[i] ? ' checked' : '') + '></td>' +
+        '<td>' + esc(s.layer) + '</td><td><span dir="ltr">' + fmt(g.w, 1) + '×' + fmt(g.h, 1) + '</span></td>' +
+        '<td>' + (g.exact ? '' : '≈') + fmt(g.area / 10000, 2) + '</td>' +
+        '<td><span class="badge' + (g.exact ? '' : ' warn') + '">' + (g.exact ? (g.kind === 'rect' ? 'مستطيل' : 'متعدد') : 'معقد') + '</span></td></tr>');
+    }
+    var selCount = Object.keys(dxfState.sel).length;
+
+    var unitSel = '<select data-dxf="unit">' +
+      [['mm', 0.1, 'مم'], ['cm', 1, 'سم'], ['m', 100, 'م']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (Math.abs(u.factor - o[1]) < 1e-9 ? ' selected' : '') + '>' + o[2] + '</option>';
+      }).join('') + '</select>';
+
+    var drawnLayers = Object.keys(dxfState.drawn);
+    var drawnBlock = '';
+    if (drawnLayers.length) {
+      var dl = dxfState.tileLayer || drawnLayers[0];
+      var d = dxfState.drawn[dl];
+      var sizeRows = d.sizes.slice(0, 6).map(function (z) {
+        return '<tr><td><span dir="ltr">' + fmt(z.w, 1) + '×' + fmt(z.h, 1) + '</span> سم</td><td>' + fmt(z.count, 0) + '</td></tr>';
+      }).join('');
+      drawnBlock = '<div class="card"><div class="card-h"><h2>بلاطات مرسومة على البلان</h2><span class="hint">' + fmt(d.total, 0) + ' بلاطة</span></div>' +
+        '<div class="f" style="margin-bottom:8px"><label>اللاير</label><select data-dxf="tileLayer">' +
+        drawnLayers.map(function (ln) {
+          return '<option value="' + esc(ln) + '"' + (ln === dl ? ' selected' : '') + '>' + esc(ln) + ' (' + fmt(dxfState.drawn[ln].total, 0) + ')</option>';
+        }).join('') + '</select></div>' +
+        '<table class="dtbl"><thead><tr><th>المقاس</th><th>العدد</th></tr></thead><tbody>' + sizeRows + '</tbody></table>' +
+        '<p class="muted" style="font-size:.78rem;margin:8px 0">الأداة بتعدّ المستطيلات المقفولة اللي مقاسها منطقي كبلاطة، وبتستثني حدود الأوض.</p>' +
+        '<button class="btn primary" data-act="dxf-use-drawn" style="width:100%">استخدم العدد ده للأوضة المختارة: ' + esc(selected() ? selected().name : '') + '</button>' +
+        '</div>';
+    }
+
+    return head + '<div class="sheet-b">' +
+      '<div class="card"><div class="card-h"><h2>' + esc(dxfState.fileName) + '</h2>' +
+      '<span class="hint">' + fmt(p.shapes.length, 0) + ' بوليلاين</span></div>' +
+      '<div class="grid"><div class="f"><label>وحدة الرسم في الملف</label>' + unitSel + '</div>' +
+      '<div class="f"><label>الوحدة اتحددت من</label><div style="padding:11px 2px;font-size:.85rem" class="muted">' +
+      (u.source === 'insunits' ? 'الملف نفسه' : u.source === 'guess' ? 'تقدير من المقاسات' : u.source === 'manual' ? 'اختيارك' : 'افتراضي') + '</div></div></div>' +
+      (p.counts.INSERT ? '<p class="muted" style="font-size:.78rem;margin:8px 0 0">فيه ' + fmt(p.counts.INSERT, 0) + ' INSERT (بلوكات) في الملف، مش بتتحول لأوض تلقائيًا.</p>' : '') +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h2>الأشكال المقفولة</h2><span class="hint">اختار اللي يتعمل أوضة</span></div>' +
+      '<div class="chips" style="margin-bottom:10px">' + layerChips + '</div>' +
+      (dxfState.grid && dxfState.grid.count ? '<p class="muted" style="font-size:.78rem;margin:0 0 10px">' +
+        'استبعدنا ' + fmt(dxfState.grid.count, 0) + ' شكل متكرر بمقاس بلاطة (شبكة بلاط) من الاختيار التلقائي. ' +
+        'لو فيه أوضة بنفس المقاس، علّم عليها من الجدول بنفسك.</p>' : '') +
+      (rows.length ? '<table class="dtbl"><thead><tr><th></th><th>اللاير</th><th>المقاس (سم)</th><th>م²</th><th>النوع</th></tr></thead><tbody>' +
+        rows.join('') + '</tbody></table>' : '<p class="muted" style="font-size:.85rem">مفيش أشكال مقفولة في اللايرات المختارة.</p>') +
+      (count >= 200 ? '<p class="muted" style="font-size:.78rem">بيتعرض أول 200 شكل بس.</p>' : '') +
+      (selCount ? '' : '<p class="muted" style="font-size:.78rem;margin:8px 0 0">مفيش شكل اتحدد تلقائيًا (المقاسات مش زي الأوض). علّم على الأشكال اللي عايزها من الجدول فوق.</p>') +
+      '<button class="btn primary" data-act="dxf-add" style="width:100%;margin-top:12px"' + (selCount ? '' : ' disabled') +
+      '>أضف ' + fmt(selCount, 0) + ' أوض</button>' +
+      '</div>' + drawnBlock +
+      '</div>';
+  }
+
+  function computeDxfSelection(parsed, factor) {
+    var grid = DXF.gridIndices(parsed, factor);
+    var sel = {}, layers = {};
+    parsed.shapes.forEach(function (s, i) {
+      if (grid.mask[i]) return;
+      var g = DXF.toRoomGeometry(s, factor);
+      var maxd = Math.max(g.w, g.h), area = g.area / 10000;
+      if (maxd >= 100 && maxd <= 2000 && area >= 0.5 && area <= 400) { sel[i] = true; layers[s.layer] = true; }
+    });
+    var drawn = {};
+    Object.keys(parsed.layers).forEach(function (ln) {
+      var c = DXF.tileCandidates(parsed, ln, factor);
+      if (c.total >= 4) drawn[ln] = c;
+    });
+    var tileLayer = Object.keys(drawn).sort(function (a, b) { return drawn[b].total - drawn[a].total; })[0] || null;
+    return { sel: sel, layers: layers, drawn: drawn, tileLayer: tileLayer, grid: grid };
+  }
+
+  function readDxfFile(file) {
+    if (!file) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      var parsed;
+      try { parsed = DXF.parse(String(fr.result)); }
+      catch (e) { toast('مش عارف أقرا الملف ده'); return; }
+      if (parsed.binary) { toast('الملف DXF باينري. في أوتوكاد اعمل Save As واختار DXF ASCII (2013 أو أحدث).'); return; }
+      if (!parsed.shapes.length) { toast('الملف مفيهوش polylines مقفولة'); return; }
+      var unit = DXF.detectUnit(parsed);
+      var c = computeDxfSelection(parsed, unit.factor);
+      dxfState = { parsed: parsed, unit: unit, sel: c.sel, layers: c.layers, drawn: c.drawn,
+        tileLayer: c.tileLayer, grid: c.grid, fileName: file.name };
+      renderSheet();
+    };
+    fr.readAsText(file);
+  }
+
+  function addRoomsFromDxf() {
+    var p = dxfState.parsed, f = dxfState.unit.factor, added = 0, idx = 0;
+    var ids = Object.keys(dxfState.sel).map(Number).sort(function (a, b) { return a - b; });
+    ids.forEach(function (i) {
+      var s = p.shapes[i];
+      if (!s) return;
+      var g = DXF.toRoomGeometry(s, f);
+      if (g.w < 20 || g.h < 20) return;
+      idx++;
+      var room = {
+        id: uid('r'), name: (s.layer || 'DXF') + ' ' + idx, tileId: state.tiles[0].id,
+        w: Math.round(g.w * 10) / 10, h: Math.round(g.h * 10) / 10,
+        lShape: false, w2: 0, h2: 0, pattern: 'straight', joint: 2, wastage: 10,
+        rotation: 0, align: 'corner', ox: 0, oy: 0, reuse: false,
+        rects: g.exact ? g.rects : null, shapeKind: g.kind, drawn: null, useDrawn: false
+      };
+      if (!g.exact) room.areaNote = { bbox: (g.w * g.h) / 10000, real: g.area / 10000 };
+      state.rooms.push(room);
+      state.sel = room.id;
+      added++;
+    });
+    closeSheet();
+    render();
+    toast('اتضاف ' + added + ' ' + ar(added, P_ROOM));
+  }
+
+  /* ---------------- render ---------------- */
+  function render() {
+    var app = document.getElementById('app');
+    var body = view === 'rooms' ? viewRooms() : view === 'totals' ? viewTotals() : viewSteps();
+    app.innerHTML = body;
+    document.querySelectorAll('nav button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.view === view);
+    });
+    window.scrollTo(0, 0);
+    save();
+  }
+  function updateLive() {
+    state.rooms.forEach(function (room) {
+      var res = resultFor(room);
+      setLive('res-' + room.id, resLine(res));
+      var kv = document.querySelector('[data-live="kv-' + room.id + '"]');
+      if (kv) kv.innerHTML = kvLine(res, room);
+      var dr = document.querySelector('[data-live="draw-' + room.id + '"]');
+      if (dr) dr.innerHTML = drawing(res, room) + drawLegend(res);
+    });
+    save();
+  }
+  function setLive(k, html) {
+    var el = document.querySelector('[data-live="' + k + '"]');
+    if (el) el.innerHTML = html;
+  }
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/(\d+(?:\.\d+)?×\d+(?:\.\d+)?)/g, '\u202A$1\u202C')
+      .replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('on');
+    clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove('on'); }, 1900);
+  }
+
+  /* ---------------- events ---------------- */
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('[data-act]');
+    if (!el) return;
+    var act = el.dataset.act, id = el.dataset.id;
+    if (act === 'sel-room') { state.sel = id; render(); }
+    else if (act === 'sel-room-stay') { state.sel = id; lastOpts = []; render(); }
+    else if (act === 'go-steps') { state.sel = id; view = 'steps'; lastOpts = []; render(); }
+    else if (act === 'add-room') {
+      var r = { id: uid('r'), name: 'أوضة ' + (state.rooms.length + 1), tileId: state.tiles[0].id, w: 300, h: 300,
+        lShape: false, w2: 0, h2: 0, pattern: 'straight', joint: 2, wastage: 10, rotation: 0, align: 'corner', ox: 0, oy: 0, reuse: false };
+      state.rooms.push(r); state.sel = r.id; render();
+    }
+    else if (act === 'del-room') {
+      if (state.rooms.length === 1) { toast('لازم تفضل أوضة واحدة على الأقل'); return; }
+      state.rooms = state.rooms.filter(function (x) { return x.id !== id; });
+      state.sel = state.rooms[0].id; render();
+    }
+    else if (act === 'dup-room') {
+      var src = roomById(id), cp = JSON.parse(JSON.stringify(src));
+      cp.id = uid('r'); cp.name = src.name + ' (نسخة)';
+      state.rooms.push(cp); state.sel = cp.id; render();
+    }
+    else if (act === 'pattern') {
+      var room = roomById(id);
+      room.pattern = el.dataset.pattern; room.ox = 0; room.oy = 0; lastOpts = []; render();
+    }
+    else if (act === 'wastage') {
+      var rm = roomById(id); rm.wastage = Number(el.dataset.w); render();
+    }
+    else if (act === 'edit-tile') {
+      state.editTile = state.editTile === id ? null : id; render();
+    }
+    else if (act === 'add-tile') {
+      var t = { id: uid('t'), name: 'صنف جديد', a: 60, b: 120, thickness: 9.5, perBox: 2, kgPerM2: 22 };
+      state.tiles.push(t); state.editTile = t.id; render();
+    }
+    else if (act === 'run-opt') {
+      var r0 = selected(), t0 = tileOf(r0);
+      el.textContent = 'بيحسب…';
+      setTimeout(function () {
+        lastOpts = bestPerPattern(E.optimise(r0, t0));
+        var box = document.getElementById('optBox');
+        if (box) box.innerHTML = optBox();
+        el.textContent = 'احسب تاني';
+      }, 30);
+    }
+    else if (act === 'apply-opt') {
+      var o = lastOpts[Number(el.dataset.i)];
+      if (!o) return;
+      var r1 = selected();
+      r1.pattern = o.pattern; r1.rotation = o.rotation; r1.ox = o.ox; r1.oy = o.oy;
+      r1.align = (Math.abs(o.ox) < 0.01 && Math.abs(o.oy) < 0.01) ? 'corner' : 'custom';
+      lastOpts = []; render(); toast('اتطبق: ' + PAT_NAME[o.pattern]);
+    }
+    else if (act === 'open-dxf') { openDxf(); }
+    else if (act === 'close-dxf') { closeSheet(); }
+    else if (act === 'dxf-layer') {
+      var ln = el.dataset.layer;
+      if (dxfState.layers[ln]) delete dxfState.layers[ln]; else dxfState.layers[ln] = true;
+      renderSheet();
+    }
+    else if (act === 'dxf-shape') {
+      var si = Number(el.dataset.i);
+      if (dxfState.sel[si]) delete dxfState.sel[si]; else dxfState.sel[si] = true;
+      renderSheet();
+    }
+    else if (act === 'dxf-add') { addRoomsFromDxf(); }
+    else if (act === 'dxf-use-drawn') {
+      var target = selected(), dl = dxfState.tileLayer, dd = dxfState.drawn[dl];
+      if (!target || !dd) return;
+      target.drawn = { count: dd.total, sizes: dd.sizes, layer: dl };
+      target.useDrawn = true;
+      closeSheet(); render();
+      toast('العدد المرسوم اتطبق على ' + target.name);
+    }
+    else if (act === 'flatten-room') {
+      var fr2 = roomById(id);
+      if (fr2) { fr2.rects = null; fr2.areaNote = null; render(); }
+    }
+    else if (act === 'copy') { copyBOQ(); }
+    else if (act === 'print') { window.print(); }
+  });
+
+  document.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el.dataset) return;
+    if (el.dataset.dxf === 'file') { readDxfFile(el.files && el.files[0]); }
+    else if (el.dataset.dxf === 'unit') {
+      var f = el.value === 'mm' ? 0.1 : el.value === 'm' ? 100 : 1;
+      dxfState.unit = { factor: f, name: el.value, source: 'manual' };
+      var c2 = computeDxfSelection(dxfState.parsed, f);
+      dxfState.sel = c2.sel; dxfState.drawn = c2.drawn;
+      dxfState.tileLayer = c2.tileLayer; dxfState.grid = c2.grid;
+      renderSheet();
+    }
+    else if (el.dataset.dxf === 'tileLayer') { dxfState.tileLayer = el.value; renderSheet(); }
+  });
+
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (el.dataset && el.dataset.dxf) return;
+    if (el.dataset.f) {
+      var room = roomById(el.dataset.id);
+      if (!room) return;
+      var f = el.dataset.f;
+      if (f === 'lShape' || f === 'reuse' || f === 'useDrawn') { room[f] = el.checked; render(); return; }
+      if (f === 'name') room.name = el.value;
+      else if (f === 'tileId') room.tileId = el.value;
+      else if (f === 'rotation') room.rotation = Number(el.value);
+      else {
+        var v = parseFloat(el.value);
+        if (isNaN(v)) v = 0;
+        room[f] = v;
+      }
+      if (view === 'rooms') updateLive(); else render();
+    } else if (el.dataset.t) {
+      var t = state.tiles.filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (!t) return;
+      var k = el.dataset.t;
+      if (k === 'name') t.name = el.value;
+      else { var n = parseFloat(el.value); if (!isNaN(n)) t[k] = n; }
+      if (view === 'rooms') { updateLive(); var list = document.querySelector('.card:last-child'); }
+      render();
+    }
+  });
+
+  /* ---------------- BOQ copy ---------------- */
+  function copyBOQ() {
+    var lines = ['الصنف\tالمقاس (سم)\tالأوضة\tالمساحة (م²)\tبلاطات\tبالهدر\tكراتين\tوزن (كجم)'];
+    var T = { w: 0, b: 0, kg: 0, m2: 0 };
+    state.rooms.forEach(function (room) {
+      var res = resultFor(room), t = tileOf(room);
+      T.w += res.withWaste; T.b += res.boxes; T.kg += res.weight; T.m2 += res.roomArea / 10000;
+      lines.push([t.name, t.a + '×' + t.b, room.name, fmt(res.roomArea / 10000, 2), fmt(res.count, 0),
+        fmt(res.withWaste, 0), fmt(res.boxes, 0), fmt(res.weight, 0)].join('\t'));
+    });
+    lines.push(['الإجمالي', '', '', fmt(T.m2, 2), '', fmt(T.w, 0), fmt(T.b, 0), fmt(T.kg, 0)].join('\t'));
+    var text = lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('اتنسخ · الصقه في الشيت'); },
+        function () { fallbackCopy(text); });
+    } else fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('اتنسخ · الصقه في الشيت'); }
+    catch (e) { toast('مش قادر أنسخ، اختار النص يدوي'); }
+    document.body.removeChild(ta);
+  }
+
+  /* ---------------- nav ---------------- */
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.addEventListener('click', function () { view = b.dataset.view; lastOpts = []; render(); });
+  });
+
+  if (view === 'steps' && /(\?|&)opt=1/.test(location.search)) {
+    try { lastOpts = bestPerPattern(E.optimise(selected(), tileOf(selected()))); } catch (e) {}
+  }
+  render();
+  window.__tileApp = { state: state, render: render, setView: function (v) { view = v; render(); } };
+})();
+
+</script>
+<script>
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
