@@ -575,8 +575,16 @@ nav,.btn,.toast{display:none!important}
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var UNITS = { 1: { f: 2.54, name: 'بوصة' }, 2: { f: 30.48, name: 'قدم' }, 4: { f: 0.1, name: 'مم' },
-                5: { f: 1, name: 'سم' }, 6: { f: 100, name: 'م' } };
+  var UNITS = {
+    1: { f: 2.54, name: 'بوصة' },
+    2: { f: 30.48, name: 'قدم' },
+    4: { f: 0.1, name: 'مم' },
+    5: { f: 1, name: 'سم' },
+    6: { f: 100, name: 'م' },
+    7: { f: 100000, name: 'كم' },
+    10: { f: 91.44, name: 'ياردة' },
+    14: { f: 10, name: 'دسم' }
+  };
 
   function bboxOf(pts) {
     var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
@@ -710,21 +718,55 @@ nav,.btn,.toast{display:none!important}
 
   /* ---------------- units ---------------- */
   function detectUnit(parsed) {
-    if (parsed.insunits && UNITS[parsed.insunits]) return { factor: UNITS[parsed.insunits].f, name: UNITS[parsed.insunits].name, source: 'insunits' };
-    // infer from the typical room size
-    var sizes = [];
-    parsed.shapes.forEach(function (s) {
-      var w = s.bbox.x1 - s.bbox.x0, h = s.bbox.y1 - s.bbox.y0;
-      var m = Math.max(w, h);
-      if (s.area > 0 && m > 0) sizes.push(m);
-    });
-    sizes.sort(function (a, b) { return a - b; });
-    var med = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0;
-    if (med >= 800) return { factor: 0.1, name: 'مم', source: 'guess' };
-    if (med >= 80) return { factor: 1, name: 'سم', source: 'guess' };
-    if (med > 0) return { factor: 100, name: 'م', source: 'guess' };
-    return { factor: 1, name: 'سم', source: 'default' };
+    if (parsed.insunits && UNITS[parsed.insunits]) {
+      return { factor: UNITS[parsed.insunits].f, name: UNITS[parsed.insunits].name, source: 'insunits', code: parsed.insunits };
+    }
+    // AutoCAD in Egypt is almost always millimetres; $INSUNITS is often 0/unset.
+    return { factor: 0.1, name: 'مم', source: 'assumed', code: parsed.insunits || 0 };
   }
+
+  /* Work out which closed shapes are rooms.
+     A shape that holds most of the drawing inside it (a frame, or the flat's outer wall)
+     is a container. A shape sitting inside a room is furniture or a column, not a room. */
+  function classifyShapes(parsed, factor) {
+    var n = parsed.shapes.length;
+    var boxes = [], areas = [];
+    parsed.shapes.forEach(function (s) {
+      var b = s.bbox;
+      boxes.push({ x0: b.x0 * factor, y0: b.y0 * factor, x1: b.x1 * factor, y1: b.y1 * factor });
+      areas.push(Math.abs(s.area) * factor * factor);
+    });
+    var tol = 1, contains = [], parent = [], containedArea = [], containedCount = [], container = [], room = [];
+    for (var i = 0; i < n; i++) {
+      contains[i] = []; parent[i] = -1; containedArea[i] = 0; containedCount[i] = 0;
+      var smallest = null;
+      for (var j = 0; j < n; j++) {
+        if (i === j) continue;
+        var a = boxes[i], b = boxes[j];
+        var bInA = b.x0 >= a.x0 - tol && b.x1 <= a.x1 + tol && b.y0 >= a.y0 - tol && b.y1 <= a.y1 + tol;
+        var aInB = a.x0 >= b.x0 - tol && a.x1 <= b.x1 + tol && a.y0 >= b.y0 - tol && a.y1 <= b.y1 + tol;
+        if (bInA && areas[j] < areas[i] * 0.999) { contains[i].push(j); containedArea[i] += areas[j]; containedCount[i]++; }
+        if (aInB && areas[i] < areas[j] * 0.999) {
+          if (smallest === null || areas[j] < areas[smallest]) smallest = j;
+        }
+      }
+      parent[i] = smallest === null ? -1 : smallest;
+    }
+    for (var k = 0; k < n; k++) {
+      container[k] = containedCount[k] >= 2 && areas[k] > 0 && containedArea[k] >= areas[k] * 0.6;
+      room[k] = !container[k] && (parent[k] === -1 || container[parent[k]]);
+    }
+    return { container: container, room: room, parent: parent, containedArea: containedArea, containedCount: containedCount, boxes: boxes, areas: areas };
+  }
+
+  function containerIndices(parsed, factor) {
+    var c = classifyShapes(parsed, factor), out = {};
+    c.container.forEach(function (v, i) { if (v) out[i] = c.containedCount[i]; });
+    return out;
+  }
+
+
+
 
   /* ---------------- geometry: rectilinear decomposition ---------------- */
   function pointInPoly(px, py, pts) {
@@ -854,7 +896,7 @@ nav,.btn,.toast{display:none!important}
 
   return {
     parse: parse, detectUnit: detectUnit, toRoomGeometry: toRoomGeometry,
-    tileCandidates: tileCandidates, gridIndices: gridIndices, decompose: decompose, isRect: isRect,
+    tileCandidates: tileCandidates, gridIndices: gridIndices, containerIndices: containerIndices, classifyShapes: classifyShapes, decompose: decompose, isRect: isRect,
     isAxisAligned: isAxisAligned, areaOf: areaOf, bboxOf: bboxOf, UNITS: UNITS
   };
 });
@@ -1060,6 +1102,38 @@ nav,.btn,.toast{display:none!important}
       fmt(res.boxes, 0) + ' ' + ar(res.boxes, P_BOX) + ' · ' + fmt(res.weight, 0) + ' كجم';
   }
 
+  /* المقاس اللي بيكتبه المستخدم بيعدّل بلاطة الأوضة نفسها.
+     لو البلاطة مشتركة مع أوضة تانية، بنعمل نسخة للأوضة دي الأول عشان ما نغيّرش التانية. */
+  var PRESET_IDS = { t1: 1, t2: 1, t3: 1 };
+  function ownTile(room) {
+    var t = tileOf(room);
+    var users = state.rooms.filter(function (r) { return r.tileId === t.id; }).length;
+    if (!PRESET_IDS[t.id] && users <= 1) return t;
+    var copy = { id: uid('t'), name: t.name + ' · ' + room.name, a: t.a, b: t.b, thickness: t.thickness, perBox: t.perBox, kgPerM2: t.kgPerM2 };
+    state.tiles.push(copy);
+    room.tileId = copy.id;
+    return copy;
+  }
+  /* لو المقاس اللي كتبه بقى نفس صنف موجود، نستخدم الصنف الموجود بدل ما نكرره */
+  function collapseTwin(room, t) {
+    var twin = state.tiles.filter(function (x) {
+      return x.id !== t.id && x.a === t.a && x.b === t.b && x.perBox === t.perBox && x.kgPerM2 === t.kgPerM2;
+    })[0];
+    if (!twin) return t;
+    room.tileId = twin.id;
+    var stillUsed = state.rooms.some(function (r) { return r.tileId === t.id; });
+    if (!stillUsed) state.tiles = state.tiles.filter(function (x) { return x.id !== t.id; });
+    return twin;
+  }
+  function tileSizeLine(t) {
+    return 'مساحة البلاطة ' + fmt((t.a * t.b) / 10000, 3) + ' م² · وزن الكرتونة ' +
+      fmt(t.perBox * (t.a * t.b) / 10000 * t.kgPerM2, 1) + ' كجم';
+  }
+  function autoTileName(t) {
+    if (/^بورسلين/.test(t.name) || /^مقاس\s/.test(t.name) || !t.name) return 'بورسلين ' + fmt(t.a, 0) + '×' + fmt(t.b, 0);
+    return t.name;
+  }
+
   function roomEditor(room, tile, res) {
     var ratio = Math.max(tile.a, tile.b) / Math.min(tile.a, tile.b);
     var hbOk = ratio > 1.94 && ratio < 2.06;
@@ -1077,8 +1151,18 @@ nav,.btn,.toast{display:none!important}
     return '' +
       '<div class="grid">' +
         '<div class="f"><label>اسم الأوضة</label><input data-f="name" data-id="' + room.id + '" value="' + esc(room.name) + '"></div>' +
-        '<div class="f"><label>نوع البلاطة</label><select data-f="tileId" data-id="' + room.id + '">' + tileOpts + '</select></div>' +
+        '<div class="f"><label>نوع البلاطة (اختيار سريع)</label><select data-f="tileId" data-id="' + room.id + '">' + tileOpts + '</select></div>' +
       '</div>' +
+      '<div class="grid" style="margin-top:10px">' +
+        '<div class="f"><label>طول البلاطة <b>(سم)</b></label><input type="number" inputmode="decimal" step="0.5" data-ft="a" data-id="' + room.id + '" value="' + tile.a + '"></div>' +
+        '<div class="f"><label>عرض البلاطة <b>(سم)</b></label><input type="number" inputmode="decimal" step="0.5" data-ft="b" data-id="' + room.id + '" value="' + tile.b + '"></div>' +
+      '</div>' +
+      '<div class="grid" style="margin-top:10px">' +
+        '<div class="f"><label>بلاط في الكرتونة</label><input type="number" inputmode="decimal" step="1" data-ft="perBox" data-id="' + room.id + '" value="' + tile.perBox + '"></div>' +
+        '<div class="f"><label>وزن المتر <b>(كجم/م²)</b></label><input type="number" inputmode="decimal" step="0.5" data-ft="kgPerM2" data-id="' + room.id + '" value="' + tile.kgPerM2 + '"></div>' +
+      '</div>' +
+      '<p class="muted" style="font-size:.74rem;margin:6px 0 0" data-live="tsize-' + room.id + '">' + tileSizeLine(tile) +
+        '. اكتب المقاس على طول، مش لازم تختار من القايمة، والمقاس بيتحفظ في أصناف البلاط.</p>' +
       ((room.rects || room.areaNote) ? importedBlock(room, res) :
         '<div class="grid" style="margin-top:10px">' +
         '<div class="f"><label>الطول <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="w" data-id="' + room.id + '" value="' + room.w + '"></div>' +
@@ -1450,19 +1534,30 @@ nav,.btn,.toast{display:none!important}
         ' <small>' + L.closed + ' مقفول' + (isGrid ? ' · شبكة بلاط' : '') + '</small></button>';
     }).join('');
 
-    var rows = [], count = 0;
+    var STAT = { frame: 'إطار', nested: 'جوه أوضة', grid: 'شبكة', size: 'مقاس غريب' };
+    var rows = [], count = 0, maxW = 0, maxH = 0, roomsFound = 0;
     for (var i = 0; i < p.shapes.length && count < 200; i++) {
       var s = p.shapes[i];
       if (Object.keys(dxfState.layers).length && !dxfState.layers[s.layer]) continue;
       var g = DXF.toRoomGeometry(s, u.factor);
       if (g.w < 20 || g.h < 20) continue;
       count++;
+      maxW = Math.max(maxW, g.w); maxH = Math.max(maxH, g.h);
+      if (dxfState.sel[i]) roomsFound++;
+      var st = dxfState.stat ? dxfState.stat[i] : '';
       rows.push('<tr' + (dxfState.sel[i] ? ' class="sel"' : '') + '><td><input type="checkbox" data-act="dxf-shape" data-i="' + i + '"' +
         (dxfState.sel[i] ? ' checked' : '') + '></td>' +
         '<td>' + esc(s.layer) + '</td><td><span dir="ltr">' + fmt(g.w, 1) + '×' + fmt(g.h, 1) + '</span></td>' +
         '<td>' + (g.exact ? '' : '≈') + fmt(g.area / 10000, 2) + '</td>' +
-        '<td><span class="badge' + (g.exact ? '' : ' warn') + '">' + (g.exact ? (g.kind === 'rect' ? 'مستطيل' : 'متعدد') : 'معقد') + '</span></td></tr>');
+        '<td><span class="badge' + (g.exact ? '' : ' warn') + '">' + (g.exact ? (g.kind === 'rect' ? 'مستطيل' : 'متعدد') : 'معقد') + '</span></td>' +
+        '<td>' + (st ? '<span class="badge warn">' + STAT[st] + '</span>' : '') + '</td></tr>');
     }
+    var bigDims = maxW > 4000 || maxH > 4000;
+    var readLine = count ? '<p class="muted" style="font-size:.8rem;margin:8px 0 0">أكبر شكل معروض اتقرا ' +
+      '<span dir="ltr">' + fmt(maxW, 1) + '×' + fmt(maxH, 1) + '</span> سم، و' + fmt(roomsFound, 0) + ' أوضة اتحددت.' +
+      (bigDims ? ' المقاسات دي كبيرة على أوضة، راجع وحدة الرسم فوق قبل ما تضيف.' : '') + '</p>' : '';
+    var assumedNote = (u.source === 'assumed' || u.source === 'default')
+      ? '<p class="muted" style="font-size:.78rem;margin:8px 0 0">الملف مش مكتوب فيه وحدة الرسم، فافترضنا <b>مم</b> ودي العادة في أوتوكاد مصر. لو المقاسات طلعت غلط، غيّر الوحدة من القايمة فوق والمقاسات هتتحدث على طول.</p>' : '';
     var selCount = Object.keys(dxfState.sel).length;
 
     var unitSel = '<select data-dxf="unit">' +
@@ -1494,16 +1589,19 @@ nav,.btn,.toast{display:none!important}
       '<span class="hint">' + fmt(p.shapes.length, 0) + ' بوليلاين</span></div>' +
       '<div class="grid"><div class="f"><label>وحدة الرسم في الملف</label>' + unitSel + '</div>' +
       '<div class="f"><label>الوحدة اتحددت من</label><div style="padding:11px 2px;font-size:.85rem" class="muted">' +
-      (u.source === 'insunits' ? 'الملف نفسه' : u.source === 'guess' ? 'تقدير من المقاسات' : u.source === 'manual' ? 'اختيارك' : 'افتراضي') + '</div></div></div>' +
+      (u.source === 'insunits' ? 'الملف نفسه ($INSUNITS = ' + fmt(u.code || 0, 0) + ')'
+        : u.source === 'assumed' ? 'افتراضي: مم (الملف مش محدد وحدة، ودي العادة في أوتوكاد مصر)'
+        : u.source === 'guess' ? 'تقدير من المقاسات' : u.source === 'manual' ? 'اختيارك' : 'افتراضي') + '</div></div></div>' +
       (p.counts.INSERT ? '<p class="muted" style="font-size:.78rem;margin:8px 0 0">فيه ' + fmt(p.counts.INSERT, 0) + ' INSERT (بلوكات) في الملف، مش بتتحول لأوض تلقائيًا.</p>' : '') +
       '</div>' +
-      '<div class="card"><div class="card-h"><h2>الأشكال المقفولة</h2><span class="hint">اختار اللي يتعمل أوضة</span></div>' +
+      '<div class="card"><div class="card-h"><h2>الأشكال المقفولة</h2><span class="hint">المقاس اللي اتقرا، قبل الإضافة</span></div>' +
+      assumedNote +
       '<div class="chips" style="margin-bottom:10px">' + layerChips + '</div>' +
       (dxfState.grid && dxfState.grid.count ? '<p class="muted" style="font-size:.78rem;margin:0 0 10px">' +
         'استبعدنا ' + fmt(dxfState.grid.count, 0) + ' شكل متكرر بمقاس بلاطة (شبكة بلاط) من الاختيار التلقائي. ' +
         'لو فيه أوضة بنفس المقاس، علّم عليها من الجدول بنفسك.</p>' : '') +
-      (rows.length ? '<table class="dtbl"><thead><tr><th></th><th>اللاير</th><th>المقاس (سم)</th><th>م²</th><th>النوع</th></tr></thead><tbody>' +
-        rows.join('') + '</tbody></table>' : '<p class="muted" style="font-size:.85rem">مفيش أشكال مقفولة في اللايرات المختارة.</p>') +
+      (rows.length ? '<table class="dtbl"><thead><tr><th></th><th>اللاير</th><th>المقاس (سم)</th><th>م²</th><th>النوع</th><th>الحالة</th></tr></thead><tbody>' +
+        rows.join('') + '</tbody></table>' + readLine : '<p class="muted" style="font-size:.85rem">مفيش أشكال مقفولة في اللايرات المختارة.</p>') +
       (count >= 200 ? '<p class="muted" style="font-size:.78rem">بيتعرض أول 200 شكل بس.</p>' : '') +
       (selCount ? '' : '<p class="muted" style="font-size:.78rem;margin:8px 0 0">مفيش شكل اتحدد تلقائيًا (المقاسات مش زي الأوض). علّم على الأشكال اللي عايزها من الجدول فوق.</p>') +
       '<button class="btn primary" data-act="dxf-add" style="width:100%;margin-top:12px"' + (selCount ? '' : ' disabled') +
@@ -1514,12 +1612,16 @@ nav,.btn,.toast{display:none!important}
 
   function computeDxfSelection(parsed, factor) {
     var grid = DXF.gridIndices(parsed, factor);
-    var sel = {}, layers = {};
+    var cls = DXF.classifyShapes(parsed, factor);
+    var sel = {}, layers = {}, stat = {};
     parsed.shapes.forEach(function (s, i) {
-      if (grid.mask[i]) return;
       var g = DXF.toRoomGeometry(s, factor);
       var maxd = Math.max(g.w, g.h), area = g.area / 10000;
-      if (maxd >= 100 && maxd <= 2000 && area >= 0.5 && area <= 400) { sel[i] = true; layers[s.layer] = true; }
+      if (grid.mask[i]) { stat[i] = 'grid'; return; }
+      if (cls.container[i]) { stat[i] = 'frame'; return; }
+      if (!cls.room[i]) { stat[i] = 'nested'; return; }
+      if (maxd < 100 || maxd > 2000 || area < 0.5 || area > 400) { stat[i] = 'size'; return; }
+      sel[i] = true; layers[s.layer] = true;
     });
     var drawn = {};
     Object.keys(parsed.layers).forEach(function (ln) {
@@ -1527,7 +1629,7 @@ nav,.btn,.toast{display:none!important}
       if (c.total >= 4) drawn[ln] = c;
     });
     var tileLayer = Object.keys(drawn).sort(function (a, b) { return drawn[b].total - drawn[a].total; })[0] || null;
-    return { sel: sel, layers: layers, drawn: drawn, tileLayer: tileLayer, grid: grid };
+    return { sel: sel, layers: layers, drawn: drawn, tileLayer: tileLayer, grid: grid, cls: cls, stat: stat };
   }
 
   function readDxfFile(file) {
@@ -1542,7 +1644,7 @@ nav,.btn,.toast{display:none!important}
       var unit = DXF.detectUnit(parsed);
       var c = computeDxfSelection(parsed, unit.factor);
       dxfState = { parsed: parsed, unit: unit, sel: c.sel, layers: c.layers, drawn: c.drawn,
-        tileLayer: c.tileLayer, grid: c.grid, fileName: file.name };
+        tileLayer: c.tileLayer, grid: c.grid, cls: c.cls, stat: c.stat, fileName: file.name };
       renderSheet();
     };
     fr.readAsText(file);
@@ -1707,6 +1809,7 @@ nav,.btn,.toast{display:none!important}
       var c2 = computeDxfSelection(dxfState.parsed, f);
       dxfState.sel = c2.sel; dxfState.drawn = c2.drawn;
       dxfState.tileLayer = c2.tileLayer; dxfState.grid = c2.grid;
+      dxfState.cls = c2.cls; dxfState.stat = c2.stat;
       renderSheet();
     }
     else if (el.dataset.dxf === 'tileLayer') { dxfState.tileLayer = el.value; renderSheet(); }
@@ -1728,6 +1831,27 @@ nav,.btn,.toast{display:none!important}
         if (isNaN(v)) v = 0;
         room[f] = v;
       }
+      if (view === 'rooms') updateLive(); else render();
+    } else if (el.dataset.ft) {
+      var rm = roomById(el.dataset.id);
+      if (!rm) return;
+      var v2 = parseFloat(el.value);
+      if (isNaN(v2) || v2 <= 0) return;
+      var tt = ownTile(rm);
+      var key = el.dataset.ft;
+      if (key === 'perBox' && v2 < 1) return;
+      tt[key] = v2;
+      if (key === 'a' || key === 'b') tt.name = autoTileName(tt);
+      tt = collapseTwin(rm, tt);
+      var selEl = document.querySelector('select[data-f="tileId"][data-id="' + rm.id + '"]');
+      if (selEl) {
+        var o = selEl.querySelector('option[value="' + rm.tileId + '"]');
+        if (!o) { o = document.createElement('option'); o.value = rm.tileId; selEl.appendChild(o); }
+        o.textContent = tt.name;
+        selEl.value = rm.tileId;
+      }
+      var tl = document.querySelector('[data-live="tsize-' + rm.id + '"]');
+      if (tl) tl.textContent = tileSizeLine(tt) + '. اكتب المقاس على طول، مش لازم تختار من القايمة، والمقاس بيتحفظ في أصناف البلاط.';
       if (view === 'rooms') updateLive(); else render();
     } else if (el.dataset.t) {
       var t = state.tiles.filter(function (x) { return x.id === el.dataset.id; })[0];
