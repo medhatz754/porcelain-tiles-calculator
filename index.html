@@ -425,7 +425,7 @@ nav,.btn,.toast{display:none!important}
       var pb = polyBBox(poly);
       var bb = rectsBBox(rects);
       if (pb.x1 < bb.x0 - EPS || pb.x0 > bb.x1 + EPS || pb.y1 < bb.y0 - EPS || pb.y0 > bb.y1 + EPS) continue;
-      var area = 0, parts = [];
+      var area = 0, parts = [], drawPoly = null;
       if (roomPoly) {
         for (var tr = 0; tr < tris.length; tr++) {
           var cp2 = clipPolyConvex(tris[tr], poly);
@@ -444,6 +444,14 @@ nav,.btn,.toast{display:none!important}
         }
       }
       if (area < MIN_PIECE_AREA) continue;
+      if (roomPoly) {
+        // one clean outline of tile ∩ room, so the drawing never shows the triangulation
+        var dp = clipPolyConvex(roomPoly, poly);
+        if (dp.length >= 3) {
+          var dArea = polyArea(dp);
+          if (Math.abs(dArea - area) <= Math.max(1, area * 0.01)) drawPoly = dp;
+        }
+      }
       used++;
       piecesArea += area;
       var isFull = Math.abs(area - tileArea) <= tileArea * FULL_TOL;
@@ -462,7 +470,7 @@ nav,.btn,.toast{display:none!important}
         // usable offcut: largest rectangle left over from the same tile
 
       }
-      tiles.push({ parts: parts, area: area, full: isFull, tile: poly });
+      tiles.push({ parts: parts, area: area, full: isFull, tile: poly, draw: drawPoly });
     }
 
     var roomAreaVal = roomPoly ? polyArea(roomPoly) : rectsArea(rects);
@@ -1161,7 +1169,8 @@ nav,.btn,.toast{display:none!important}
     var vx = bb.x0 - padX, vy = bb.y0 - padY, vw = w + padX * 2, vh = h + padY * 2;
     var full = '', cut = '';
     res.tiles.forEach(function (t) {
-      if (t.full) full += pathOf(t.parts[0]);
+      if (t.draw) { if (t.full) full += pathOf(t.draw); else cut += pathOf(t.draw); return; }
+      if (t.full) t.parts.forEach(function (p) { full += pathOf(p); });
       else t.parts.forEach(function (p) { cut += pathOf(p); });
     });
     var fs = Math.max(vw, vh) / 26;
