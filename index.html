@@ -25,7 +25,7 @@ body{
   background:var(--bg); color:var(--ink);
   font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
   font-size:16px; line-height:1.5; -webkit-text-size-adjust:100%;
-  padding-bottom:148px;
+  padding-bottom:84px;
 }
 .wrap{max-width:860px;margin:0 auto;padding:14px 14px 0}
 h1{font-size:1.32rem;line-height:1.25;margin:6px 0 4px;font-weight:700;letter-spacing:-.2px}
@@ -37,7 +37,8 @@ h2{font-size:1rem;margin:0;font-weight:700}
 .muted{color:var(--muted)}
 .num{font-variant-numeric:tabular-nums}
 /* nav */
-nav{position:fixed;inset-inline:0;bottom:0;background:rgba(255,254,252,.96);backdrop-filter:blur(8px);border-top:1px solid var(--line);display:flex;z-index:20;padding-bottom:calc(max(64px, env(safe-area-inset-bottom, 0px)) + 6px)}
+nav{position:fixed;inset-inline:0;bottom:0;background:rgba(255,254,252,.96);backdrop-filter:blur(8px);border-top:1px solid var(--line);display:flex;z-index:20;padding-bottom:env(safe-area-inset-bottom)}
+html.has-nl-badge nav{padding-bottom:calc(max(64px, env(safe-area-inset-bottom, 0px)) + 6px)}
 nav button{flex:1;background:none;border:0;padding:11px 4px 12px;font:inherit;font-size:.8rem;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
 nav button.on{color:var(--accent);font-weight:700}
 nav button .ic{font-size:1.05rem;line-height:1}
@@ -116,7 +117,9 @@ details summary{cursor:pointer;font-size:.84rem;color:var(--accent);padding:4px 
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (min-width:900px){ .wrap{max-width:980px} }
 @media print{
-  nav,.btn,.toast{display:none!important}
+  html.has-nl-badge body{padding-bottom:148px}
+html.has-nl-badge .toast{bottom:152px}
+nav,.btn,.toast{display:none!important}
   body{background:#fff;padding:0}
   .card{box-shadow:none;border:0;padding:0;margin:0 0 14px}
   .room-body{display:block!important}
@@ -1771,6 +1774,19 @@ details summary{cursor:pointer;font-size:.84rem;color:var(--accent);padding:4px 
     try { lastOpts = bestPerPattern(E.optimise(selected(), tileOf(selected()))); } catch (e) {}
   }
   render();
+  /* reserve space only when the host injects a Netlify badge at the bottom */
+  (function () {
+    function hasBadge() {
+      return !!(document.getElementById('nl-badge-frame') ||
+        document.querySelector('iframe[id^="nl-badge"], iframe[src*="netlify"]'));
+    }
+    if (hasBadge()) { document.documentElement.classList.add('has-nl-badge'); return; }
+    var n = 0, iv = setInterval(function () {
+      if (hasBadge()) { document.documentElement.classList.add('has-nl-badge'); clearInterval(iv); }
+      else if (++n > 24) clearInterval(iv);
+    }, 250);
+  })();
+
   window.__tileApp = { state: state, render: render, setView: function (v) { view = v; render(); } };
 })();
 
