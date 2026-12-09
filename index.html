@@ -1203,37 +1203,118 @@ nav,.btn,.toast{display:none!important}
       '<span class="muted">· اضغط على أي ركن في الرسمة تغيّر البداية</span></p>';
   }
 
-  function drawing(res, room) {
+  var COL = { tile: '#efe9e0', tileLine: '#d8cfc2', cut: '#f3c690', cutLine: '#a9662c', ink: '#1d1c1a', muted: '#736c63' };
+
+  function dimNum(v) {
+    var r = Math.round(v * 10) / 10;
+    return fmt(r, Math.abs(r - Math.round(r)) < 0.05 ? 0 : 1);
+  }
+  /* شرطة المقاس المايلة زي الرسم المعماري */
+  function slash(x, y, ux, uy, len) {
+    var sx = ux + uy, syy = uy - ux, m = Math.sqrt(sx * sx + syy * syy) || 1;
+    sx /= m; syy /= m;
+    return 'M' + (x - sx * len).toFixed(2) + ' ' + (y - syy * len).toFixed(2) +
+      'L' + (x + sx * len).toFixed(2) + ' ' + (y + syy * len).toFixed(2);
+  }
+  /* خطوط المقاسات: المقاس الكلي تحت وعلى الشمال، ومقاس كل ضلع للشكل اللي جاي من DXF */
+  function dimsSvg(room, bb, fs, pad) {
+    var w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
+    var sy = function (y) { return bb.y0 + bb.y1 - y; };
+    var dOff = pad * 0.55, eOff = pad * 0.20;
+    var t = fs * 0.30;
+    var yW = bb.y1 + dOff;
+    var xH = bb.x0 - dOff;
+    var lines = '', texts = '';
+    lines += '<path d="M' + bb.x0 + ' ' + yW + 'H' + bb.x1 + '"/>' +
+      '<path d="' + slash(bb.x0, yW, 1, 0, t) + '"/>' +
+      '<path d="' + slash(bb.x1, yW, 1, 0, t) + '"/>' +
+      '<path d="M' + bb.x0 + ' ' + (bb.y1 + fs * 0.2) + 'V' + (yW + fs * 0.4) + '" stroke-dasharray="2 5" stroke-opacity=".45"/>' +
+      '<path d="M' + bb.x1 + ' ' + (bb.y1 + fs * 0.2) + 'V' + (yW + fs * 0.4) + '" stroke-dasharray="2 5" stroke-opacity=".45"/>' +
+      '<path d="M' + xH + ' ' + bb.y0 + 'V' + bb.y1 + '"/>' +
+      '<path d="' + slash(xH, bb.y0, 0, 1, t) + '"/>' +
+      '<path d="' + slash(xH, bb.y1, 0, 1, t) + '"/>' +
+      '<path d="M' + (bb.x0 - fs * 0.2) + ' ' + bb.y0 + 'H' + (xH - fs * 0.4) + '" stroke-dasharray="2 5" stroke-opacity=".45"/>' +
+      '<path d="M' + (bb.x0 - fs * 0.2) + ' ' + bb.y1 + 'H' + (xH - fs * 0.4) + '" stroke-dasharray="2 5" stroke-opacity=".45"/>';
+
+    var poly = (room.poly && room.poly.length >= 3) ? room.poly : null;
+    if (poly) {
+      var pts = poly.map(function (q) { return { x: q.x, y: sy(q.y) }; });
+      var A = 0, i;
+      for (i = 0; i < pts.length; i++) {
+        var q1 = pts[i], q2 = pts[(i + 1) % pts.length];
+        A += q1.x * q2.y - q2.x * q1.y;
+      }
+      for (i = 0; i < pts.length; i++) {
+        var a1 = pts[i], b1 = pts[(i + 1) % pts.length];
+        var dx = b1.x - a1.x, dy = b1.y - a1.y;
+        var len = Math.sqrt(dx * dx + dy * dy);
+        if (len < Math.max(6, Math.max(w, h) * 0.02)) continue;
+        var isH = Math.abs(dy) < 0.5, isV = Math.abs(dx) < 0.5;
+        if ((isH && len > w - 1) || (isV && len > h - 1)) continue;
+        var ux = dx / len, uy = dy / len, nx, ny;
+        if (A > 0) { nx = uy; ny = -ux; } else { nx = -uy; ny = ux; }
+        var ax = a1.x + nx * eOff, ay = a1.y + ny * eOff;
+        var bx = b1.x + nx * eOff, by = b1.y + ny * eOff;
+        lines += '<path d="M' + ax.toFixed(2) + ' ' + ay.toFixed(2) + 'L' + bx.toFixed(2) + ' ' + by.toFixed(2) + '"/>' +
+          '<path d="' + slash(ax, ay, ux, uy, t * 0.8) + '"/>' +
+          '<path d="' + slash(bx, by, ux, uy, t * 0.8) + '"/>' +
+          '<path d="M' + a1.x.toFixed(2) + ' ' + a1.y.toFixed(2) + 'L' + ax.toFixed(2) + ' ' + ay.toFixed(2) + '" stroke-dasharray="2 5" stroke-opacity=".45"/>' +
+          '<path d="M' + b1.x.toFixed(2) + ' ' + b1.y.toFixed(2) + 'L' + bx.toFixed(2) + ' ' + by.toFixed(2) + '" stroke-dasharray="2 5" stroke-opacity=".45"/>';
+        var ang = Math.atan2(dy, dx) * 180 / Math.PI;
+        if (ang > 90) ang -= 180; else if (ang < -90) ang += 180;
+        var mx = (ax + bx) / 2 + nx * (fs * 0.6), my = (ay + by) / 2 + ny * (fs * 0.6);
+        texts += '<text x="' + mx.toFixed(2) + '" y="' + my.toFixed(2) + '" font-size="' + (fs * 0.84).toFixed(2) +
+          '" text-anchor="middle" fill="' + COL.ink + '" font-family="system-ui,sans-serif"' +
+          ' transform="rotate(' + ang.toFixed(1) + ' ' + mx.toFixed(2) + ' ' + my.toFixed(2) + ')"' +
+          ' paint-order="stroke" stroke="#ffffff" stroke-width="' + (fs * 0.18).toFixed(2) +
+          '" stroke-linejoin="round">' + dimNum(len) + '</text>';
+      }
+    }
+    var cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+    texts += '<text x="' + cx.toFixed(2) + '" y="' + (yW + fs * 0.95).toFixed(2) + '" font-size="' + fs.toFixed(2) +
+      '" text-anchor="middle" fill="' + COL.ink + '" font-family="system-ui,sans-serif" font-weight="600">' + dimNum(w) + ' سم</text>' +
+      '<text x="' + (xH - fs * 0.5).toFixed(2) + '" y="' + cy.toFixed(2) + '" font-size="' + fs.toFixed(2) +
+      '" text-anchor="middle" fill="' + COL.ink + '" font-family="system-ui,sans-serif" font-weight="600" transform="rotate(-90 ' +
+      (xH - fs * 0.5).toFixed(2) + ' ' + cy.toFixed(2) + ')">' + dimNum(h) + ' سم</text>';
+    return '<g stroke="' + COL.muted + '" stroke-width="1" fill="none" vector-effect="non-scaling-stroke">' + lines + '</g>' + texts;
+  }
+
+  function drawing(res, room, opt) {
     var rects = res.rects, bb = E.rectsBBox(rects);
     var w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
-    var padX = Math.max(w, h) * 0.14 + 10, padY = padX;
-    var vx = bb.x0 - padX, vy = bb.y0 - padY, vw = w + padX * 2, vh = h + padY * 2;
+    var pad = Math.max(w, h) * 0.16 + 12;
+    var vx = bb.x0 - pad, vy = bb.y0 - pad, vw = w + pad * 2, vh = h + pad * 2;
+    var fs = Math.max(vw, vh) / 30;
     var full = '', cut = '';
     res.tiles.forEach(function (t) {
       if (t.draw) { if (t.full) full += pathOf(t.draw); else cut += pathOf(t.draw); return; }
       if (t.full) t.parts.forEach(function (p) { full += pathOf(p); });
       else t.parts.forEach(function (p) { cut += pathOf(p); });
     });
-    var fs = Math.max(vw, vh) / 26;
-    var flipY = function (y) { return bb.y0 + bb.y1 - y; };
-    var dimY = bb.y0 - padY * 0.42, dimX = bb.x0 - padX * 0.42;
     var roomPath = (room.poly && room.poly.length >= 3)
       ? 'M' + room.poly.map(function (p) { return p.x + ' ' + p.y; }).join('L') + 'Z'
       : rects.map(function (r) {
         return 'M' + r.x0 + ' ' + r.y0 + 'h' + (r.x1 - r.x0) + 'v' + (r.y1 - r.y0) + 'h' + (-(r.x1 - r.x0)) + 'Z';
       }).join('');
 
-    // start point marker
+    /* علامة البداية: سهم صغير عند الركن ولافتة بخط صغير */
     var sp = startPoint(room, res, bb);
-    var L = Math.min(w, h) * 0.28;
+    var L = Math.min(w, h) * 0.09;
     var ex = sp.x + sp.dx * L, ey = sp.y + sp.dy * L;
-    var ah = Math.max(6, fs * 0.55);
+    var ah = Math.max(3.5, fs * 0.24);
     var nx = -sp.dy * ah * 0.5, ny = sp.dx * ah * 0.5;
-    var head = 'M' + ex + ' ' + ey + 'L' + (ex - sp.dx * ah + nx) + ' ' + (ey - sp.dy * ah + ny) +
-      'L' + (ex - sp.dx * ah - nx) + ' ' + (ey - sp.dy * ah - ny) + 'Z';
-    var handles = [['sw', bb.x0, bb.y0], ['se', bb.x1, bb.y0], ['nw', bb.x0, bb.y1], ['ne', bb.x1, bb.y1]].map(function (c) {
-      return '<circle cx="' + c[1] + '" cy="' + c[2] + '" r="' + (fs * 0.6) + '" fill="' + START_COLOR +
-        '" fill-opacity="0.10" stroke="' + START_COLOR + '" stroke-width="1.3" vector-effect="non-scaling-stroke" ' +
+    var head = 'M' + ex.toFixed(2) + ' ' + ey.toFixed(2) + 'L' + (ex - sp.dx * ah + nx).toFixed(2) + ' ' +
+      (ey - sp.dy * ah + ny).toFixed(2) + 'L' + (ex - sp.dx * ah - nx).toFixed(2) + ' ' + (ey - sp.dy * ah - ny).toFixed(2) + 'Z';
+    var lfs = fs * 0.64;
+    var lx = ex + sp.dx * ah * 2.6, ly = ey + sp.dy * ah * 2.6;
+    var halfW = lfs * 3.1;
+    lx = Math.min(Math.max(lx, bb.x0 + halfW), Math.max(bb.x0 + halfW, bb.x1 - halfW));
+    ly = Math.min(Math.max(ly, bb.y0 + lfs * 0.9), Math.max(bb.y0 + lfs * 0.9, bb.y1 - lfs * 0.9));
+    var hin = fs * 0.75;
+    var handles = (opt && opt.noHandles) ? [] : [['sw', bb.x0 + hin, bb.y0 + hin], ['se', bb.x1 - hin, bb.y0 + hin],
+      ['nw', bb.x0 + hin, bb.y1 - hin], ['ne', bb.x1 - hin, bb.y1 - hin]].map(function (c) {
+      return '<circle cx="' + c[1].toFixed(2) + '" cy="' + c[2].toFixed(2) + '" r="' + (fs * 0.42).toFixed(2) + '" fill="' + START_COLOR +
+        '" fill-opacity="0.08" stroke="' + START_COLOR + '" stroke-width="1.1" vector-effect="non-scaling-stroke" ' +
         'style="cursor:pointer" data-act="pick-corner" data-c="' + c[0] + '"><title>ابدأ التقسيم من هنا</title></circle>';
     }).join('');
 
@@ -1241,35 +1322,22 @@ nav,.btn,.toast{display:none!important}
       '" role="img" aria-label="رسم التقسيط">' +
       '<g transform="translate(0,' + (bb.y0 + bb.y1) + ') scale(1,-1)">' +
       '<path d="' + roomPath + '" fill="#faf6f0" stroke="none"/>' +
-      '<path d="' + full + '" fill="var(--tile)" stroke="var(--tile-line)" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
-      '<path d="' + cut + '" fill="var(--cut)" stroke="var(--cut-line)" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
-      '<path d="' + roomPath + '" fill="none" stroke="var(--ink)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>' +
-      '<path d="M' + sp.x + ' ' + sp.y + 'L' + ex + ' ' + ey + '" stroke="' + START_COLOR +
-        '" stroke-width="2.6" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + full + '" fill="' + COL.tile + '" stroke="' + COL.tileLine + '" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + cut + '" fill="' + COL.cut + '" stroke="' + COL.cutLine + '" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + roomPath + '" fill="none" stroke="' + COL.ink + '" stroke-width="2.2" vector-effect="non-scaling-stroke"/>' +
+      '<path d="M' + sp.x + ' ' + sp.y + 'L' + ex.toFixed(2) + ' ' + ey.toFixed(2) + '" stroke="' + START_COLOR +
+        '" stroke-width="2.2" vector-effect="non-scaling-stroke"/>' +
       '<path d="' + head + '" fill="' + START_COLOR + '"/>' +
-      '<circle cx="' + sp.x + '" cy="' + sp.y + '" r="' + (ah * 0.32) + '" fill="' + START_COLOR + '"/>' +
-      '<text transform="translate(' + (ex + sp.dx * ah * 2.4) + ' ' + (ey + sp.dy * ah * 2.4) +
-        ') scale(1,-1)" font-size="' + (fs * 1.0) + '" text-anchor="middle" fill="' + START_COLOR +
-        '" font-family="system-ui,sans-serif" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="' +
-        (fs * 0.22) + '" stroke-linejoin="round">بداية التقسيم</text>' +
-      '<g stroke="var(--muted)" stroke-width="1" vector-effect="non-scaling-stroke">' +
-      '<path d="M' + bb.x0 + ' ' + dimY + 'H' + bb.x1 + '"/>' +
-      '<path d="M' + bb.x0 + ' ' + (dimY - fs * 0.3) + 'V' + (dimY + fs * 0.3) + '"/>' +
-      '<path d="M' + bb.x1 + ' ' + (dimY - fs * 0.3) + 'V' + (dimY + fs * 0.3) + '"/>' +
-      '<path d="M' + dimX + ' ' + bb.y0 + 'V' + bb.y1 + '"/>' +
-      '<path d="M' + (dimX - fs * 0.3) + ' ' + bb.y0 + 'H' + (dimX + fs * 0.3) + '"/>' +
-      '<path d="M' + (dimX - fs * 0.3) + ' ' + bb.y1 + 'H' + (dimX + fs * 0.3) + '"/>' +
-      '</g>' +
+      '<circle cx="' + sp.x + '" cy="' + sp.y + '" r="' + (ah * 0.45).toFixed(2) + '" fill="' + START_COLOR + '"/>' +
+      '<text transform="translate(' + lx.toFixed(2) + ' ' + ly.toFixed(2) + ') scale(1,-1)" font-size="' + lfs.toFixed(2) +
+        '" text-anchor="middle" fill="' + START_COLOR + '" font-family="system-ui,sans-serif" font-weight="600"' +
+        ' paint-order="stroke" stroke="#ffffff" stroke-width="' + (lfs * 0.22).toFixed(2) +
+        '" stroke-linejoin="round">بداية التقسيم</text>' +
       handles +
       '</g>' +
-      '<text x="' + ((bb.x0 + bb.x1) / 2) + '" y="' + flipY(dimY - fs * 0.45) + '" font-size="' + fs +
-      '" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif">' + fmt(w, 0) + ' cm</text>' +
-      '<text x="' + (dimX - fs * 0.55) + '" y="' + flipY((bb.y0 + bb.y1) / 2) + '" font-size="' + fs +
-      '" text-anchor="middle" fill="var(--muted)" font-family="system-ui,sans-serif" transform="rotate(-90 ' +
-      (dimX - fs * 0.55) + ' ' + flipY((bb.y0 + bb.y1) / 2) + ')">' + fmt(h, 0) + ' cm</text>' +
+      dimsSvg(room, bb, fs, pad) +
       '</svg>';
   }
-
 
   /* ---------------- room card ---------------- */
   function roomCard(room) {
@@ -1397,6 +1465,7 @@ nav,.btn,.toast{display:none!important}
       '<div class="draw" data-live="draw-' + room.id + '">' + drawing(res, room) + drawLegend(res) + startLine(room, res) + '</div>' +
       '<div class="row">' +
         '<button class="btn" data-act="dup-room" data-id="' + room.id + '">تكرار</button>' +
+        '<button class="btn" data-act="pdf-room" data-id="' + room.id + '">PDF</button>' +
         '<button class="btn ghost" data-act="del-room" data-id="' + room.id + '">حذف</button>' +
         '<span class="spacer"></span>' +
         '<button class="btn primary" data-act="go-steps" data-id="' + room.id + '">طريقة العد وأفضل تقسيط</button>' +
@@ -1421,7 +1490,128 @@ nav,.btn,.toast{display:none!important}
   function drawLegend(res) {
     return '<div class="legend"><span><i style="background:var(--tile);border:1px solid var(--tile-line)"></i>بلاطة كاملة ' +
       fmt(res.full, 0) + '</span><span><i style="background:var(--cut);border:1px solid var(--cut-line)"></i>مقصوصة ' +
-      fmt(res.cut, 0) + '</span><span>أصغر قص: ' + (res.minCut === null ? '—' : fmt(res.minCut, 1) + ' سم') + '</span></div>';
+      fmt(res.cut, 0) + '</span><span>أصغر قص: ' + (res.minCut === null ? '—' : fmt(res.minCut, 1) + ' سم') +
+      '</span><span>المقاسات بالسنتيمتر</span></div>';
+  }
+
+  /* ---------------- PDF ---------------- */
+  function todayStr() {
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  function jpegPdf(dataUrl, iw, ih, pw, ph) {
+    var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    var bin = atob(b64), n = bin.length, i;
+    var img = new Uint8Array(n);
+    for (i = 0; i < n; i++) img[i] = bin.charCodeAt(i);
+    var enc = new TextEncoder();
+    var parts = [], pos = 0, offs = {};
+    function add(x) { var u = (typeof x === 'string') ? enc.encode(x) : x; parts.push(u); pos += u.length; }
+    function obj(k, head) { offs[k] = pos; add(k + ' 0 obj\n' + head); }
+    add('%PDF-1.4\n');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+    obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pw + ' ' + ph + '] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+    offs[4] = pos;
+    add('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + iw + ' /Height ' + ih +
+      ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.length + ' >>\nstream\n');
+    add(img);
+    add('\nendstream\nendobj\n');
+    var content = 'q ' + pw + ' 0 0 ' + ph + ' 0 0 cm /Im0 Do Q\n';
+    offs[5] = pos;
+    add('5 0 obj\n<< /Length ' + enc.encode(content).length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+    var xref = pos;
+    var x = 'xref\n0 6\n0000000000 65535 f \n';
+    for (i = 1; i <= 5; i++) x += ('0000000000' + offs[i]).slice(-10) + ' 00000 n \n';
+    add(x);
+    add('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+
+  function plain(x) {
+    return String(x === undefined || x === null ? '' : x)
+      .replace(/<[^>]*>/g, '')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/[‪‬]/g, '');
+  }
+
+  function pdfTable(g, room, tile, res, y0, W, M, ink, line, F) {
+    var rows = [
+      ['المساحة الصافية', fmt(res.roomArea / 10000, 2) + ' م²'],
+      ['عدد البلاطات قبل الهدر', fmt(res.count, 0) + ' بلاطة'],
+      ['منها مقصوصة', fmt(res.cut, 0) + ' بلاطة'],
+      ['نسبة الهدر', fmt(room.wastage, 0) + '%'],
+      ['البلاطات بالهدر', fmt(res.withWaste, 0) + ' بلاطة'],
+      ['الكراتين', fmt(res.boxes, 0) + ' كرتونة'],
+      ['الوزن التقديري', fmt(res.weight, 0) + ' كجم'],
+      ['مقاس البلاطة', fmt(tile.a, 0) + '×' + fmt(tile.b, 0) + ' سم'],
+      ['الترصيص وبداية التقسيم', PAT_NAME[room.pattern] + ' · ' + startName(room)],
+      ['التاريخ', todayStr()]
+    ];
+    var rh = 56, y = y0, i;
+    for (i = 0; i < rows.length; i++) {
+      if (i % 2 === 0) { g.fillStyle = '#fbf9f6'; g.fillRect(M, y, W - 2 * M, rh); }
+      g.fillStyle = ink; g.textAlign = 'right'; g.font = F(24, '600');
+      g.fillText(rows[i][0], W - M - 18, y + rh * 0.66);
+      g.textAlign = 'left'; g.font = F(24, '700');
+      g.fillText(rows[i][1], M + 18, y + rh * 0.66);
+      g.strokeStyle = line; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(M, y + rh); g.lineTo(W - M, y + rh); g.stroke();
+      y += rh;
+    }
+    return y;
+  }
+
+  function pdfRoom(room) {
+    if (!room) return;
+    var tile = tileOf(room), res = resultFor(room);
+    toast('بجهز PDF…');
+    var W = 1240, H = 1754, M = 70;
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var g = cv.getContext('2d');
+    var ink = '#1d1c1a', muted = '#736c63', accent = '#a4542f', line = '#e6e0d6';
+    var F = function (s, wt) { return (wt || '400') + ' ' + s + 'px system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif'; };
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.direction = 'rtl'; g.textBaseline = 'alphabetic';
+    g.textAlign = 'right'; g.fillStyle = accent; g.font = F(30, '700');
+    g.fillText('حاسبة كميات البورسلين', W - M, M + 26);
+    g.textAlign = 'left'; g.fillStyle = muted; g.font = F(22);
+    g.fillText(todayStr(), M, M + 26);
+    g.textAlign = 'right'; g.fillStyle = ink; g.font = F(44, '700');
+    g.fillText(plain(room.name), W - M, M + 96);
+    g.fillStyle = muted; g.font = F(22);
+    g.fillText(plain(tile.name) + ' · ' + fmt(tile.a, 0) + '×' + fmt(tile.b, 0) + ' سم · فاصل ' + fmt(room.joint, 0) + ' مم', W - M, M + 132);
+
+    var boxTop = M + 170, boxH = 790;
+    var svgStr = drawing(res, room, { noHandles: true });
+    var vb = /viewBox="([^"]+)"/.exec(svgStr);
+    var v = vb ? vb[1].trim().split(/\s+/).map(Number) : [0, 0, 100, 100];
+    var pw = 1500, ph = Math.round(pw * v[3] / v[2]);
+    var svg2 = svgStr.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="' + pw + '" height="' + ph + '" ');
+    var url = URL.createObjectURL(new Blob([svg2], { type: 'image/svg+xml;charset=utf-8' }));
+    var img = new Image();
+    img.onload = function () {
+      var sc = Math.min((W - 2 * M) / img.width, boxH / img.height);
+      var dw = img.width * sc, dh = img.height * sc;
+      g.drawImage(img, (W - dw) / 2, boxTop, dw, dh);
+      URL.revokeObjectURL(url);
+      var y = pdfTable(g, room, tile, res, boxTop + dh + 46, W, M, ink, line, F);
+      g.textAlign = 'center'; g.fillStyle = muted; g.font = F(18);
+      g.fillText('كل المقاسات بالسنتيمتر · اتعمل من حاسبة كميات البورسلين · ' + plain(room.name) + ' · ' + todayStr(), W / 2, Math.min(H - 40, y + 46));
+      var blob = jpegPdf(cv.toDataURL('image/jpeg', 0.92), W, H, 595.28, 841.89);
+      var name = 'tiles-' + String(room.name || 'room').replace(/[^\u0621-\u064Aa-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + todayStr() + '.pdf';
+      var u2 = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = u2; a.download = name; a.rel = 'noopener';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(u2); a.remove(); }, 8000);
+      toast('الـ PDF نزل: ' + name);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('مش عارف أجهز الرسمة للـ PDF'); };
+    img.src = url;
   }
 
   /* ---------------- views ---------------- */
@@ -2103,6 +2293,7 @@ nav,.btn,.toast{display:none!important}
       var fr2 = roomById(id);
       if (fr2) { fr2.rects = null; fr2.areaNote = null; fr2.poly = null; render(); }
     }
+    else if (act === 'pdf-room') { pdfRoom(roomById(id)); }
     else if (act === 'copy') { copyBOQ(); }
     else if (act === 'print') { window.print(); }
   });
