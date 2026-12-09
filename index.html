@@ -1602,7 +1602,9 @@ nav,.btn,.toast{display:none!important}
       g.textAlign = 'center'; g.fillStyle = muted; g.font = F(18);
       g.fillText('كل المقاسات بالسنتيمتر · اتعمل من حاسبة كميات البورسلين · ' + plain(room.name) + ' · ' + todayStr(), W / 2, Math.min(H - 40, y + 46));
       var blob = jpegPdf(cv.toDataURL('image/jpeg', 0.92), W, H, 595.28, 841.89);
-      var name = 'tiles-' + String(room.name || 'room').replace(/[^\u0621-\u064Aa-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + todayStr() + '.pdf';
+      var slug = plain(room.name).replace(/[^\x20-\x7E]+/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      var idx = state.rooms.indexOf(room) + 1;
+      var name = 'tiles-' + (slug ? slug + '-' : 'room-' + idx + '-') + todayStr() + '.pdf';
       var u2 = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = u2; a.download = name; a.rel = 'noopener';
