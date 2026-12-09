@@ -236,6 +236,78 @@ nav,.btn,.toast{display:none!important}
     return p;
   }
 
+  /* ---------- arbitrary polygon support ---------- */
+  function signedArea(p) {
+    var s = 0;
+    for (var i = 0; i < p.length; i++) {
+      var q = p[(i + 1) % p.length];
+      s += p[i].x * q.y - q.x * p[i].y;
+    }
+    return s / 2;
+  }
+  function pointInTri(p, a, b, c) {
+    function sign(p1, p2, p3) { return (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y); }
+    var d1 = sign(p, a, b), d2 = sign(p, b, c), d3 = sign(p, c, a);
+    var neg = (d1 < -EPS) || (d2 < -EPS) || (d3 < -EPS);
+    var pos = (d1 > EPS) || (d2 > EPS) || (d3 > EPS);
+    return !(neg && pos);
+  }
+  /* ear clipping: any simple polygon -> triangles that tile it exactly */
+  function triangulate(poly) {
+    var pts = poly.slice();
+    if (signedArea(pts) < 0) pts.reverse();
+    var tris = [], guard = 0;
+    while (pts.length > 3 && guard++ < 4000) {
+      var cut = false;
+      for (var i = 0; i < pts.length; i++) {
+        var a = pts[(i + pts.length - 1) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+        var cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (cross <= EPS) continue;
+        var clean = true;
+        for (var j = 0; j < pts.length; j++) {
+          var q = pts[j];
+          if (q === a || q === b || q === c) continue;
+          if (pointInTri(q, a, b, c)) { clean = false; break; }
+        }
+        if (!clean) continue;
+        tris.push([a, b, c]);
+        pts.splice(i, 1);
+        cut = true;
+        break;
+      }
+      if (!cut) break;
+    }
+    if (pts.length === 3) tris.push([pts[0], pts[1], pts[2]]);
+    return tris;
+  }
+  /* clip a polygon by a convex polygon (Sutherland-Hodgman) */
+  function clipPolyConvex(subj, clipPoly) {
+    var out = subj;
+    var ccw = signedArea(clipPoly) >= 0 ? clipPoly : clipPoly.slice().reverse();
+    for (var i = 0; i < ccw.length && out.length; i++) {
+      var a = ccw[i], b = ccw[(i + 1) % ccw.length];
+      var nx = -(b.y - a.y), ny = (b.x - a.x);
+      function side(p) { return (p.x - a.x) * nx + (p.y - a.y) * ny; }
+      var res = [];
+      for (var j = 0; j < out.length; j++) {
+        var cur = out[j], prev = out[(j + out.length - 1) % out.length];
+        var sc = side(cur), sp = side(prev);
+        if (sc >= -EPS) {
+          if (sp < -EPS) {
+            var t1 = sp / (sp - sc);
+            res.push({ x: prev.x + (cur.x - prev.x) * t1, y: prev.y + (cur.y - prev.y) * t1 });
+          }
+          res.push(cur);
+        } else if (sp >= -EPS) {
+          var t2 = sp / (sp - sc);
+          res.push({ x: prev.x + (cur.x - prev.x) * t2, y: prev.y + (cur.y - prev.y) * t2 });
+        }
+      }
+      out = res;
+    }
+    return out;
+  }
+
   /* ---------- tile generation per pattern ---------- */
   function rectPoly(x, y, w, h) {
     return [{ x: x, y: y }, { x: x + w, y: y }, { x: x + w, y: y + h }, { x: x, y: y + h }];
@@ -334,6 +406,15 @@ nav,.btn,.toast{display:none!important}
     var a = opts.a, b = opts.b;
     var tileArea = a * b;
     var rects = opts.rects;
+    var roomPoly = (opts.poly && opts.poly.length >= 3) ? opts.poly : null;
+    var tris = null;
+    if (roomPoly) {
+      tris = triangulate(roomPoly);
+      var triSum = tris.reduce(function (s2, t2) { return s2 + polyArea(t2); }, 0);
+      if (!tris.length || Math.abs(triSum - polyArea(roomPoly)) > Math.max(1, polyArea(roomPoly) * 0.002)) {
+        roomPoly = null; tris = null;   // degenerate polygon: fall back to the rectangles
+      }
+    }
     var polys = generate(opts);
     var tiles = [];
     var full = 0, cut = 0, used = 0, piecesArea = 0;
@@ -345,11 +426,21 @@ nav,.btn,.toast{display:none!important}
       var bb = rectsBBox(rects);
       if (pb.x1 < bb.x0 - EPS || pb.x0 > bb.x1 + EPS || pb.y1 < bb.y0 - EPS || pb.y0 > bb.y1 + EPS) continue;
       var area = 0, parts = [];
-      for (var r = 0; r < rects.length; r++) {
-        var cp = clipPolyRect(poly, rects[r]);
-        if (cp.length >= 3) {
-          var ar = polyArea(cp);
-          if (ar > EPS) { area += ar; parts.push(cp); }
+      if (roomPoly) {
+        for (var tr = 0; tr < tris.length; tr++) {
+          var cp2 = clipPolyConvex(tris[tr], poly);
+          if (cp2.length >= 3) {
+            var ar2 = polyArea(cp2);
+            if (ar2 > EPS) { area += ar2; parts.push(cp2); }
+          }
+        }
+      } else {
+        for (var r = 0; r < rects.length; r++) {
+          var cp = clipPolyRect(poly, rects[r]);
+          if (cp.length >= 3) {
+            var ar = polyArea(cp);
+            if (ar > EPS) { area += ar; parts.push(cp); }
+          }
         }
       }
       if (area < MIN_PIECE_AREA) continue;
@@ -366,25 +457,27 @@ nav,.btn,.toast{display:none!important}
           pbb.y0 = Math.min(pbb.y0, q.y0); pbb.y1 = Math.max(pbb.y1, q.y1);
         }
         var pw = pbb.x1 - pbb.x0, ph = pbb.y1 - pbb.y0;
-        cutList.push({ w: pw, h: ph, area: area });
+        var angled = !(parts.length === 1 && Math.abs(pw * ph - area) <= Math.max(1, area * 0.01));
+        cutList.push({ w: pw, h: ph, area: area, angled: angled });
         // usable offcut: largest rectangle left over from the same tile
 
       }
       tiles.push({ parts: parts, area: area, full: isFull, tile: poly });
     }
 
+    var roomAreaVal = roomPoly ? polyArea(roomPoly) : rectsArea(rects);
     return {
       tiles: tiles,
       count: used,
       full: full,
       cut: cut,
-      roomArea: rectsArea(rects),
+      roomArea: roomAreaVal,
       piecesArea: piecesArea,
       tileArea: tileArea,
       cutList: cutList,
       cutRows: summariseCuts(cutList),
       minCut: cutList.length ? Math.min.apply(null, cutList.map(function (c) { return Math.min(c.w, c.h); })) : null,
-      cutPct: rectsArea(rects) > 0 ? (used * tileArea - rectsArea(rects)) / rectsArea(rects) * 100 : 0
+      cutPct: roomAreaVal > 0 ? (used * tileArea - roomAreaVal) / roomAreaVal * 100 : 0
     };
   }
 
@@ -393,8 +486,8 @@ nav,.btn,.toast{display:none!important}
     var map = {};
     cutList.forEach(function (c) {
       var w = Math.round(c.w * 10) / 10, h = Math.round(c.h * 10) / 10;
-      var key = w + 'x' + h;
-      if (!map[key]) map[key] = { w: w, h: h, count: 0, area: 0 };
+      var key = w + 'x' + h + (c.angled ? 'a' : '');
+      if (!map[key]) map[key] = { w: w, h: h, count: 0, area: 0, angled: !!c.angled };
       map[key].count++; map[key].area += c.area;
     });
     var rows = Object.keys(map).map(function (k) { return map[k]; });
@@ -417,10 +510,11 @@ nav,.btn,.toast{display:none!important}
   /* ---------- per-room result ---------- */
   function roomResult(room, tile) {
     var rects = roomRects(room);
+    var poly = (room.poly && room.poly.length >= 3) ? room.poly : null;
     var opts = {
       rects: rects, a: tile.a, b: tile.b, joint: (room.joint || 0) / 10, // mm -> cm
       pattern: room.pattern, rotation: room.rotation || 0,
-      ox: room.ox || 0, oy: room.oy || 0
+      ox: room.ox || 0, oy: room.oy || 0, poly: (room.rects && room.rects.length) ? null : poly
     };
     var res = countLayout(opts);
     var waste = room.wastage || 0;
@@ -558,7 +652,9 @@ nav,.btn,.toast{display:none!important}
     summariseCuts: summariseCuts,
     packPieces: packPieces,
     polyArea: polyArea,
-    polyBBox: polyBBox
+    polyBBox: polyBBox,
+    triangulate: triangulate,
+    clipPolyConvex: clipPolyConvex
   };
 });
 
@@ -582,8 +678,17 @@ nav,.btn,.toast{display:none!important}
     5: { f: 1, name: 'سم' },
     6: { f: 100, name: 'م' },
     7: { f: 100000, name: 'كم' },
+    3: { f: 160934.4, name: 'ميل' },
+    8: { f: 0.000254, name: 'ميكروإنش' },
+    9: { f: 0.254, name: 'مِل' },
     10: { f: 91.44, name: 'ياردة' },
-    14: { f: 10, name: 'دسم' }
+    11: { f: 0.0000001, name: 'أنجستروم' },
+    12: { f: 0.0000001, name: 'نانومتر' },
+    13: { f: 0.0001, name: 'ميكرون' },
+    14: { f: 10, name: 'دسم' },
+    15: { f: 1000, name: 'ديكامتر' },
+    16: { f: 10000, name: 'هكتومتر' },
+    17: { f: 100000000000, name: 'جيجامتر' }
   };
 
   function bboxOf(pts) {
@@ -821,6 +926,7 @@ nav,.btn,.toast{display:none!important}
     var b = bboxOf(pts);
     var w = b.x1 - b.x0, h = b.y1 - b.y0;
     var out = { w: w, h: h, rects: null, exact: false, area: shape.area * factor * factor, kind: 'complex' };
+    out.pts = pts.map(function (p) { return { x: Math.round((p.x - b.x0) * 1000) / 1000, y: Math.round((p.y - b.y0) * 1000) / 1000 }; });
     if (isRect(pts)) {
       out.kind = 'rect';
       out.rects = [{ x0: 0, y0: 0, x1: w, y1: h }];
@@ -1060,9 +1166,11 @@ nav,.btn,.toast{display:none!important}
     });
     var fs = Math.max(vw, vh) / 26;
     var dimY = bb.y0 - padY * 0.42, dimX = bb.x0 - padX * 0.42;
-    var roomPath = rects.map(function (r) {
-      return 'M' + r.x0 + ' ' + r.y0 + 'h' + (r.x1 - r.x0) + 'v' + (r.y1 - r.y0) + 'h' + (-(r.x1 - r.x0)) + 'Z';
-    }).join('');
+    var roomPath = (room.poly && room.poly.length >= 3)
+      ? 'M' + room.poly.map(function (p) { return p.x + ' ' + p.y; }).join('L') + 'Z'
+      : rects.map(function (r) {
+        return 'M' + r.x0 + ' ' + r.y0 + 'h' + (r.x1 - r.x0) + 'v' + (r.y1 - r.y0) + 'h' + (-(r.x1 - r.x0)) + 'Z';
+      }).join('');
     return '<svg viewBox="' + vx.toFixed(1) + ' ' + vy.toFixed(1) + ' ' + vw.toFixed(1) + ' ' + vh.toFixed(1) +
       '" role="img" aria-label="رسم التقسيط">' +
       '<path d="' + roomPath + '" fill="#faf6f0" stroke="none"/>' +
@@ -1163,7 +1271,7 @@ nav,.btn,.toast{display:none!important}
       '</div>' +
       '<p class="muted" style="font-size:.74rem;margin:6px 0 0" data-live="tsize-' + room.id + '">' + tileSizeLine(tile) +
         '. اكتب المقاس على طول، مش لازم تختار من القايمة، والمقاس بيتحفظ في أصناف البلاط.</p>' +
-      ((room.rects || room.areaNote) ? importedBlock(room, res) :
+      ((room.rects || room.areaNote || room.poly) ? importedBlock(room, res) :
         '<div class="grid" style="margin-top:10px">' +
         '<div class="f"><label>الطول <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="w" data-id="' + room.id + '" value="' + room.w + '"></div>' +
         '<div class="f"><label>العرض <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="h" data-id="' + room.id + '" value="' + room.h + '"></div>' +
@@ -1334,7 +1442,8 @@ nav,.btn,.toast{display:none!important}
     }).join('');
 
     var cutRows = res.cutRows.slice(0, 8).map(function (c) {
-      return '<tr><td><span dir="ltr" style="unicode-bidi:isolate">' + fmt(c.w, 1) + '×' + fmt(c.h, 1) + '</span> سم</td><td>' + fmt(c.count, 0) + '</td><td>' + fmt(c.area / 10000, 3) + '</td></tr>';
+      return '<tr><td><span dir="ltr" style="unicode-bidi:isolate">' + fmt(c.w, 1) + '×' + fmt(c.h, 1) + '</span> سم' +
+        (c.angled ? ' <span class="badge warn">مائل</span>' : '') + '</td><td>' + fmt(c.count, 0) + '</td><td>' + fmt(c.area / 10000, 3) + '</td></tr>';
     }).join('');
 
     return '<div class="card"><div class="card-h"><h2>طريقة العد</h2><span class="hint">' + esc(room.name) + ' · ' + PAT_NAME[room.pattern] + '</span></div>' +
@@ -1383,10 +1492,15 @@ nav,.btn,.toast{display:none!important}
     var single = rects.length === 1;
     var areaM2 = res.roomArea / 10000;
 
+    var isPoly = !!(room.poly && room.poly.length >= 3 && !(room.rects && room.rects.length));
+    var bboxM2 = (room.w * room.h) / 10000;
     s.push(st('المساحة الصافية',
-      single ? fmt(room.w, 1) + ' × ' + fmt(room.h, 1) + ' = ' + fmt(areaM2, 2) + ' م²'
+      isPoly ? 'الشكل الحقيقي من الملف = ' + fmt(areaM2, 2) + ' م² (المستطيل المحيط ' +
+          fmt(room.w, 1) + ' × ' + fmt(room.h, 1) + ' = ' + fmt(bboxM2, 2) + ' م²)'
+        : single ? fmt(room.w, 1) + ' × ' + fmt(room.h, 1) + ' = ' + fmt(areaM2, 2) + ' م²'
              : 'مجموع الجزأين = ' + fmt(areaM2, 2) + ' م²',
-      single ? fmt(room.w, 1) + ' x ' + fmt(room.h, 1) + ' cm = ' + fmt(areaM2, 2) + ' m2'
+      isPoly ? 'polygon area = ' + fmt(areaM2, 2) + ' m2 (bbox ' + fmt(room.w, 1) + ' x ' + fmt(room.h, 1) + ' = ' + fmt(bboxM2, 2) + ' m2)'
+        : single ? fmt(room.w, 1) + ' x ' + fmt(room.h, 1) + ' cm = ' + fmt(areaM2, 2) + ' m2'
              : 'rect1 + rect2 = ' + fmt(areaM2, 2) + ' m2'));
 
     s.push(st('مقاس البلاطة والفاصل',
@@ -1478,22 +1592,37 @@ nav,.btn,.toast{display:none!important}
     return { n: n, i0: i0, i1: i1, firstPiece: Math.min(dim, ox + i0 * mod + dim), lastPiece: Math.min(dim, len - (ox + i1 * mod)) };
   }
 
+  function editDims(room) {
+    var wv = Math.round(room.w * 10) / 10, hv = Math.round(room.h * 10) / 10;
+    return '<div class="grid" style="margin-top:10px">' +
+      '<div class="f"><label>الطول <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="w" data-id="' + room.id + '" value="' + wv + '"></div>' +
+      '<div class="f"><label>العرض <b>(سم)</b></label><input type="number" inputmode="decimal" data-f="h" data-id="' + room.id + '" value="' + hv + '"></div>' +
+      '</div>' +
+      '<p class="muted" style="font-size:.72rem;margin:6px 0 0">المقاس ده جاي من الملف وممكن تعدّله. أول ما تغيّر الطول أو العرض، الأوضة بتتحول لمستطيل بالمقاس اللي تكتبه.</p>';
+  }
+
   function importedBlock(room, res) {
     if (room.rects && room.rects.length) {
       var kindTxt = room.shapeKind === 'rectilinear' ? 'شكل L أو متعدد' : 'مستطيل';
       return '<div class="kv" style="margin-top:10px"><span>من DXF</span><span>' + kindTxt + '</span>' +
         '<span>' + room.rects.length + ' مستطيل</span><span>' + fmt(res.roomArea / 10000, 2) + ' م²</span>' +
         '<span><span dir="ltr">' + fmt(room.w, 1) + '×' + fmt(room.h, 1) + '</span> سم (المحيط)</span></div>' +
-        '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="flatten-room" data-id="' + room.id + '">حوّلها لمستطيل</button></div>';
+        '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="flatten-room" data-id="' + room.id + '">حوّلها لمستطيل</button></div>' +
+        editDims(room);
     }
-    var pct = room.areaNote.real > 0 ? (room.areaNote.bbox - room.areaNote.real) / room.areaNote.real * 100 : 0;
-    return '<div class="kv" style="margin-top:10px"><span>من DXF</span><span>شكل معقد</span>' +
+    var realA = res && res.roomArea ? res.roomArea / 10000 : (room.areaNote ? room.areaNote.real : 0);
+    var bboxA = (room.w * room.h) / 10000;
+    var pct = realA > 0 ? (bboxA - realA) / realA * 100 : 0;
+    var nV = room.poly ? room.poly.length : 0;
+    return '<div class="kv" style="margin-top:10px"><span>من DXF</span><span>شكل حر (مش مستطيل)</span>' +
       '<span><span dir="ltr">' + fmt(room.w, 1) + '×' + fmt(room.h, 1) + '</span> سم (المستطيل المحيط)</span>' +
-      '<span>' + fmt(room.areaNote.real, 2) + ' م² مساحة الشكل</span></div>' +
-      '<div class="note">الشكل مش متعامد على المحاور، فالعد على المستطيل المحيط ' + fmt(room.areaNote.bbox, 2) +
-      ' م² بدل ' + fmt(room.areaNote.real, 2) + ' م²، يعني زيادة في المساحة حوالي ' + fmt(pct, 1) +
-      '%. الأدق إنك تقسّمه في أوتوكاد لمستطيلات مقفولة وتستورده تاني، أو تخصم الفرق من العدد.</div>' +
-      '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="flatten-room" data-id="' + room.id + '">امسح التنبيه وعدّه كمستطيل</button></div>';
+      '<span>' + fmt(realA, 2) + ' م² مساحة الشكل الحقيقي</span>' +
+      (nV ? '<span>' + fmt(nV, 0) + ' نقطة في الحدود</span>' : '') + '</div>' +
+      '<div class="note">العد بيتم على الشكل الحقيقي اللي في الملف، مش على المستطيل المحيط. ' +
+      'الشطبة والحدود المايلة بتتحسب قص عادي وبتظهر في قايمة القصص بمقاسها. ' +
+      (pct > 0.5 ? 'المستطيل المحيط أكبر من الشكل بحوالي ' + fmt(pct, 1) + '%.' : '') + '</div>' +
+      '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="flatten-room" data-id="' + room.id + '">حوّلها لمستطيل</button></div>' +
+      editDims(room);
   }
 
   /* ---------------- DXF sheet ---------------- */
@@ -1521,7 +1650,7 @@ nav,.btn,.toast{display:none!important}
         '<p class="muted" style="font-size:.78rem;margin-top:12px">بيقرا LWPOLYLINE و POLYLINE المقفولة، وبيعدّ الـINSERT والـHATCH عشان تعرف إيه اللي في الملف.</p>' +
         '</div>';
     }
-    var p = dxfState.parsed, u = dxfState.unit;
+    var p = dxfState.parsed, u = dxfState.unit, ef = effFactor();
     var allLayers = Object.keys(p.layers).sort(function (a, b) {
       return (p.layers[b].closed || 0) - (p.layers[a].closed || 0);
     });
@@ -1534,12 +1663,12 @@ nav,.btn,.toast{display:none!important}
         ' <small>' + L.closed + ' مقفول' + (isGrid ? ' · شبكة بلاط' : '') + '</small></button>';
     }).join('');
 
-    var STAT = { frame: 'إطار', nested: 'جوه أوضة', grid: 'شبكة', size: 'مقاس غريب' };
+    var STAT = { frame: 'إطار', nested: 'جوه أوضة', grid: 'شبكة', size: 'مقاس غريب', single: 'الشكل الوحيد: حدود الرسمة' };
     var rows = [], count = 0, maxW = 0, maxH = 0, roomsFound = 0;
     for (var i = 0; i < p.shapes.length && count < 200; i++) {
       var s = p.shapes[i];
       if (Object.keys(dxfState.layers).length && !dxfState.layers[s.layer]) continue;
-      var g = DXF.toRoomGeometry(s, u.factor);
+      var g = DXF.toRoomGeometry(s, ef);
       if (g.w < 20 || g.h < 20) continue;
       count++;
       maxW = Math.max(maxW, g.w); maxH = Math.max(maxH, g.h);
@@ -1560,10 +1689,13 @@ nav,.btn,.toast{display:none!important}
       ? '<p class="muted" style="font-size:.78rem;margin:8px 0 0">الملف مش مكتوب فيه وحدة الرسم، فافترضنا <b>مم</b> ودي العادة في أوتوكاد مصر. لو المقاسات طلعت غلط، غيّر الوحدة من القايمة فوق والمقاسات هتتحدث على طول.</p>' : '';
     var selCount = Object.keys(dxfState.sel).length;
 
-    var unitSel = '<select data-dxf="unit">' +
-      [['mm', 0.1, 'مم'], ['cm', 1, 'سم'], ['m', 100, 'م']].map(function (o) {
-        return '<option value="' + o[0] + '"' + (Math.abs(u.factor - o[1]) < 1e-9 ? ' selected' : '') + '>' + o[2] + '</option>';
-      }).join('') + '</select>';
+    var uOpts = [['0.1', 0.1, 'مم'], ['1', 1, 'سم'], ['100', 100, 'م']];
+    if (Math.abs(u.factor - 0.1) > 1e-9 && Math.abs(u.factor - 1) > 1e-9 && Math.abs(u.factor - 100) > 1e-9) {
+      uOpts.unshift([String(u.factor), u.factor, 'وحدة الملف (' + (u.name || '؟') + ')']);
+    }
+    var unitSel = '<select data-dxf="unit">' + uOpts.map(function (o) {
+      return '<option value="' + o[0] + '"' + (Math.abs(u.factor - o[1]) < 1e-9 ? ' selected' : '') + '>' + o[2] + '</option>';
+    }).join('') + '</select>';
 
     var drawnLayers = Object.keys(dxfState.drawn);
     var drawnBlock = '';
@@ -1589,11 +1721,18 @@ nav,.btn,.toast{display:none!important}
       '<span class="hint">' + fmt(p.shapes.length, 0) + ' بوليلاين</span></div>' +
       '<div class="grid"><div class="f"><label>وحدة الرسم في الملف</label>' + unitSel + '</div>' +
       '<div class="f"><label>الوحدة اتحددت من</label><div style="padding:11px 2px;font-size:.85rem" class="muted">' +
-      (u.source === 'insunits' ? 'الملف نفسه ($INSUNITS = ' + fmt(u.code || 0, 0) + ')'
+      (dxfState.calib && dxfState.calib.realw ? 'معايرة يدوية (انت كتبت العرض الحقيقي)'
+        : u.source === 'insunits' ? 'الملف نفسه ($INSUNITS = ' + fmt(u.code || 0, 0) + ' = ' + esc(u.name || '') + ')'
         : u.source === 'assumed' ? 'افتراضي: مم (الملف مش محدد وحدة، ودي العادة في أوتوكاد مصر)'
         : u.source === 'guess' ? 'تقدير من المقاسات' : u.source === 'manual' ? 'اختيارك' : 'افتراضي') + '</div></div></div>' +
       (p.counts.INSERT ? '<p class="muted" style="font-size:.78rem;margin:8px 0 0">فيه ' + fmt(p.counts.INSERT, 0) + ' INSERT (بلوكات) في الملف، مش بتتحول لأوض تلقائيًا.</p>' : '') +
       '</div>' +
+      calibCard(p, ef) +
+      (p.shapes.length === 1 && !Object.keys(dxfState.sel).length ? '<div class="card"><div class="card-h"><h2>الملف فيه شكل مقفول واحد</h2></div>' +
+        '<div class="note" style="margin:0">الشكل الوحيد في الملف مقاسه مش مقاس أوضة، فالأداة مش هتعدّه أوضة لوحدها. ' +
+        'غالبًا ده إطار الرسمة أو حدود الرسمة كلها. لو ده فعلاً الأوضة، اكتب عرضها الحقيقي في «معايرة المقاس» فوق ' +
+        'وأول ما المقاس يبقى منطقي هيتحدد ويتضاف. ولو الرسمة فيها أوض، اقفل كل أوضة ببوليلاين لوحدها في أوتوكاد وارفع تاني.' +
+        '</div></div>' : '') +
       '<div class="card"><div class="card-h"><h2>الأشكال المقفولة</h2><span class="hint">المقاس اللي اتقرا، قبل الإضافة</span></div>' +
       assumedNote +
       '<div class="chips" style="margin-bottom:10px">' + layerChips + '</div>' +
@@ -1610,17 +1749,89 @@ nav,.btn,.toast{display:none!important}
       '</div>';
   }
 
-  function computeDxfSelection(parsed, factor) {
+  function effFactor() {
+    if (dxfState && dxfState.calib && dxfState.calib.factor > 0) return dxfState.calib.factor;
+    return dxfState && dxfState.unit ? dxfState.unit.factor : 0.1;
+  }
+  function applyCalib(f, focusSel) {
+    if (!dxfState || !(f > 0)) return;
+    dxfState.calib.factor = f;
+    var c = computeDxfSelection(dxfState.parsed, f, true);
+    dxfState.sel = c.sel; dxfState.drawn = c.drawn; dxfState.tileLayer = c.tileLayer;
+    dxfState.grid = c.grid; dxfState.cls = c.cls; dxfState.stat = c.stat;
+    renderSheet();
+    if (focusSel) {
+      var e2 = document.querySelector(focusSel);
+      if (e2) { e2.focus(); try { e2.setSelectionRange(e2.value.length, e2.value.length); } catch (x) {} }
+    }
+  }
+
+  function calibCard(p, ef) {
+    var cal = dxfState.calib || { factor: ef, realw: null, ref: 0 };
+    var ref = p.shapes[cal.ref] ? cal.ref : 0;
+    var gRef = DXF.toRoomGeometry(p.shapes[ref], 1);
+    var refOpts = p.shapes.map(function (s2, i2) {
+      var g0 = DXF.toRoomGeometry(s2, 1);
+      return '<option value="' + i2 + '"' + (i2 === ref ? ' selected' : '') + '>شكل ' + (i2 + 1) + ' · ' +
+        esc(s2.layer || '-') + ' · ' + fmt(g0.w, 0) + '×' + fmt(g0.h, 0) + ' وحدة</option>';
+    }).join('');
+    var note;
+    if (cal.realw) {
+      note = 'الشكل المرجعي عرضه ' + fmt(gRef.w, 0) + ' وحدة، وانت كتبت ' + fmt(cal.realw, 1) +
+        ' سم، فالمعامل ' + fmt(cal.factor, 4) + ' سم لكل وحدة. الشكل ده هيبقى ' +
+        fmt(gRef.w * ef, 1) + '×' + fmt(gRef.h * ef, 1) + ' سم.';
+    } else {
+      note = 'المعامل الحالي ' + fmt(ef, 4) + ' سم لكل وحدة، والشكل المرجعي بيطلع ' +
+        fmt(gRef.w * ef, 1) + '×' + fmt(gRef.h * ef, 1) + ' سم. لو ده مش صح، اكتب العرض الحقيقي.';
+    }
+    return '<div class="card"><div class="card-h"><h2>معايرة المقاس</h2><span class="hint">لو المقاسات طلعت غلط</span></div>' +
+      '<p class="muted" style="font-size:.78rem;margin:0 0 8px">اكتب عرض الشكل المرجعي بالمقاس الحقيقي على الأرض، ' +
+      'والأداة تحسب معامل التحويل وتطبّقه على كل الأشكال. ده بيظبط أي ملف مهما كانت وحدته أو لو الرسمة معمولة بمقياس.</p>' +
+      '<div class="f"><label>الشكل المرجعي</label><select data-dxf="ref">' + refOpts + '</select></div>' +
+      '<div class="grid" style="margin-top:8px">' +
+        '<div class="f"><label>العرض الحقيقي <b>(سم)</b></label><input type="number" inputmode="decimal" data-dxf="realw" value="' +
+          (cal.realw ? cal.realw : '') + '" placeholder="مثال: 420"></div>' +
+        '<div class="f"><label>معامل التحويل <b>(سم/وحدة)</b></label><input type="number" inputmode="decimal" step="0.001" data-dxf="factor" value="' +
+          (Math.round(ef * 10000) / 10000) + '"></div>' +
+      '</div>' +
+      '<p class="muted" style="font-size:.75rem;margin:8px 0 0" data-live="calib-note">' + note + '</p>' +
+      (cal.realw ? '<div class="row" style="margin-top:6px"><button class="btn ghost" data-act="dxf-calib-reset">رجّع وحدة الملف</button></div>' : '') +
+      '</div>';
+  }
+
+  function calibTyping(el) {
+    if (!dxfState) return;
+    var v = parseFloat(el.value);
+    if (!(v > 0)) return;
+    if (el.dataset.dxf === 'realw') {
+      var ref = dxfState.calib.ref || 0;
+      var shp = dxfState.parsed.shapes[ref];
+      if (!shp) return;
+      var raw = DXF.toRoomGeometry(shp, 1).w;
+      if (!(raw > 0)) return;
+      dxfState.calib.realw = v;
+      applyCalib(v / raw, '[data-dxf="realw"]');
+    } else {
+      dxfState.calib.realw = null;
+      applyCalib(v, '[data-dxf="factor"]');
+    }
+  }
+
+  function computeDxfSelection(parsed, factor, calibratedArg) {
     var grid = DXF.gridIndices(parsed, factor);
     var cls = DXF.classifyShapes(parsed, factor);
     var sel = {}, layers = {}, stat = {};
+    var onlyOne = parsed.shapes.length === 1;
+    var calibrated = (calibratedArg === undefined)
+      ? !!(dxfState && dxfState.calib && dxfState.calib.realw)
+      : !!calibratedArg;
     parsed.shapes.forEach(function (s, i) {
       var g = DXF.toRoomGeometry(s, factor);
       var maxd = Math.max(g.w, g.h), area = g.area / 10000;
       if (grid.mask[i]) { stat[i] = 'grid'; return; }
       if (cls.container[i]) { stat[i] = 'frame'; return; }
       if (!cls.room[i]) { stat[i] = 'nested'; return; }
-      if (maxd < 100 || maxd > 2000 || area < 0.5 || area > 400) { stat[i] = 'size'; return; }
+      if (maxd < 100 || maxd > 5000 || area < 0.5 || area > 2000) { stat[i] = onlyOne ? 'single' : 'size'; return; }
       sel[i] = true; layers[s.layer] = true;
     });
     var drawn = {};
@@ -1642,16 +1853,22 @@ nav,.btn,.toast{display:none!important}
       if (parsed.binary) { toast('الملف DXF باينري. في أوتوكاد اعمل Save As واختار DXF ASCII (2013 أو أحدث).'); return; }
       if (!parsed.shapes.length) { toast('الملف مفيهوش polylines مقفولة'); return; }
       var unit = DXF.detectUnit(parsed);
-      var c = computeDxfSelection(parsed, unit.factor);
+      var c = computeDxfSelection(parsed, unit.factor, false);
+      var big = 0;
+      parsed.shapes.forEach(function (s2, i2) {
+        var a2 = Math.abs(s2.area || 0);
+        if (!big || a2 > Math.abs(parsed.shapes[big].area || 0)) big = i2;
+      });
       dxfState = { parsed: parsed, unit: unit, sel: c.sel, layers: c.layers, drawn: c.drawn,
-        tileLayer: c.tileLayer, grid: c.grid, cls: c.cls, stat: c.stat, fileName: file.name };
+        tileLayer: c.tileLayer, grid: c.grid, cls: c.cls, stat: c.stat, fileName: file.name,
+        calib: { factor: unit.factor, realw: null, ref: big } };
       renderSheet();
     };
     fr.readAsText(file);
   }
 
   function addRoomsFromDxf() {
-    var p = dxfState.parsed, f = dxfState.unit.factor, added = 0, idx = 0;
+    var p = dxfState.parsed, f = effFactor(), added = 0, idx = 0;
     var ids = Object.keys(dxfState.sel).map(Number).sort(function (a, b) { return a - b; });
     ids.forEach(function (i) {
       var s = p.shapes[i];
@@ -1664,7 +1881,8 @@ nav,.btn,.toast{display:none!important}
         w: Math.round(g.w * 10) / 10, h: Math.round(g.h * 10) / 10,
         lShape: false, w2: 0, h2: 0, pattern: 'straight', joint: 2, wastage: 10,
         rotation: 0, align: 'corner', ox: 0, oy: 0, reuse: false,
-        rects: g.exact ? g.rects : null, shapeKind: g.kind, drawn: null, useDrawn: false
+        rects: g.exact ? g.rects : null, poly: (g.pts && g.pts.length >= 3) ? g.pts : null,
+        shapeKind: g.kind, drawn: null, useDrawn: false
       };
       if (!g.exact) room.areaNote = { bbox: (g.w * g.h) / 10000, real: g.area / 10000 };
       state.rooms.push(room);
@@ -1791,9 +2009,16 @@ nav,.btn,.toast{display:none!important}
       closeSheet(); render();
       toast('العدد المرسوم اتطبق على ' + target.name);
     }
+    else if (act === 'dxf-calib-reset') {
+      if (dxfState) {
+        var refIdx = (dxfState.calib && dxfState.calib.ref) || 0;
+        dxfState.calib = { factor: dxfState.unit.factor, realw: null, ref: refIdx };
+        applyCalib(dxfState.unit.factor);
+      }
+    }
     else if (act === 'flatten-room') {
       var fr2 = roomById(id);
-      if (fr2) { fr2.rects = null; fr2.areaNote = null; render(); }
+      if (fr2) { fr2.rects = null; fr2.areaNote = null; fr2.poly = null; render(); }
     }
     else if (act === 'copy') { copyBOQ(); }
     else if (act === 'print') { window.print(); }
@@ -1804,20 +2029,33 @@ nav,.btn,.toast{display:none!important}
     if (!el.dataset) return;
     if (el.dataset.dxf === 'file') { readDxfFile(el.files && el.files[0]); }
     else if (el.dataset.dxf === 'unit') {
-      var f = el.value === 'mm' ? 0.1 : el.value === 'm' ? 100 : 1;
-      dxfState.unit = { factor: f, name: el.value, source: 'manual' };
-      var c2 = computeDxfSelection(dxfState.parsed, f);
+      var f = parseFloat(el.value);
+      if (!(f > 0)) f = 0.1;
+      dxfState.unit = { factor: f, name: el.value === '0.1' ? 'مم' : el.value === '1' ? 'سم' : el.value === '100' ? 'م' : (dxfState.unit.name || ''), source: 'manual' };
+      dxfState.calib = { factor: f, realw: null, ref: (dxfState.calib && dxfState.calib.ref) || 0 };
+      var c2 = computeDxfSelection(dxfState.parsed, f, true);
       dxfState.sel = c2.sel; dxfState.drawn = c2.drawn;
       dxfState.tileLayer = c2.tileLayer; dxfState.grid = c2.grid;
       dxfState.cls = c2.cls; dxfState.stat = c2.stat;
       renderSheet();
     }
     else if (el.dataset.dxf === 'tileLayer') { dxfState.tileLayer = el.value; renderSheet(); }
+    else if (el.dataset.dxf === 'ref') {
+      if (!dxfState) return;
+      dxfState.calib.ref = Number(el.value) || 0;
+      var shp2 = dxfState.parsed.shapes[dxfState.calib.ref];
+      var raw2 = shp2 ? DXF.toRoomGeometry(shp2, 1).w : 0;
+      if (dxfState.calib.realw && raw2 > 0) applyCalib(dxfState.calib.realw / raw2);
+      else renderSheet();
+    }
   });
 
   document.addEventListener('input', function (ev) {
     var el = ev.target;
-    if (el.dataset && el.dataset.dxf) return;
+    if (el.dataset && el.dataset.dxf) {
+      if (el.dataset.dxf === 'realw' || el.dataset.dxf === 'factor') calibTyping(el);
+      return;
+    }
     if (el.dataset.f) {
       var room = roomById(el.dataset.id);
       if (!room) return;
@@ -1829,6 +2067,7 @@ nav,.btn,.toast{display:none!important}
       else {
         var v = parseFloat(el.value);
         if (isNaN(v)) v = 0;
+        if ((f === 'w' || f === 'h') && (room.rects || room.areaNote || room.poly)) { room.rects = null; room.areaNote = null; room.poly = null; }
         room[f] = v;
       }
       if (view === 'rooms') updateLive(); else render();
