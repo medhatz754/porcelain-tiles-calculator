@@ -1,0 +1,18 @@
+{
+  "name": "حاسبة كميات البورسلين",
+  "short_name": "حاسبة البورسلين",
+  "description": "حساب كميات بلاط البورسلين بالبلاطة والكرتونة والوزن، مع الهدر وتفصيل العد وأفضل تقسيط.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f4f1",
+  "theme_color": "#a4542f",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
