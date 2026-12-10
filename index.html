@@ -74,6 +74,8 @@ input[type=number]{font-variant-numeric:tabular-nums}
 /* drawing */
 .draw{background:#fbf9f6;border:1px solid var(--line);border-radius:12px;padding:6px;margin:10px 0}
 .draw svg{display:block;width:100%;height:auto}
+.draw.plan{background:#fff;padding:2px}
+.draw.plan svg{max-height:62vh}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.74rem;color:var(--muted);padding:2px 4px 4px}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-inline-end:4px;vertical-align:-1px}
 /* tables */
@@ -866,8 +868,19 @@ nav,.btn,.toast{display:none!important}
       }
       parent[i] = smallest === null ? -1 : smallest;
     }
+    /* حدود الرسمة كلها (إطار الشيت أو الحيطة الخارجية) مش أوضة، حتى لو
+       مساحة اللي جواها أقل من نصها — زي بلان فيه إطار حوالين الشقة. */
+    var gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
+    for (var q = 0; q < n; q++) {
+      gx0 = Math.min(gx0, boxes[q].x0); gy0 = Math.min(gy0, boxes[q].y0);
+      gx1 = Math.max(gx1, boxes[q].x1); gy1 = Math.max(gy1, boxes[q].y1);
+    }
+    var tolG = Math.max(2, Math.max(gx1 - gx0, gy1 - gy0) * 0.004);
     for (var k = 0; k < n; k++) {
-      container[k] = containedCount[k] >= 2 && areas[k] > 0 && containedArea[k] >= areas[k] * 0.6;
+      var isOuter = containedCount[k] > 0 &&
+        boxes[k].x0 <= gx0 + tolG && boxes[k].y0 <= gy0 + tolG &&
+        boxes[k].x1 >= gx1 - tolG && boxes[k].y1 >= gy1 - tolG;
+      container[k] = isOuter || (containedCount[k] >= 2 && areas[k] > 0 && containedArea[k] >= areas[k] * 0.6);
       room[k] = !container[k] && (parent[k] === -1 || container[parent[k]]);
     }
     return { container: container, room: room, parent: parent, containedArea: containedArea, containedCount: containedCount, boxes: boxes, areas: areas };
@@ -1009,10 +1022,398 @@ nav,.btn,.toast{display:none!important}
     return { mask: mask, count: count, layers: layers };
   }
 
+  /* ============================================================
+     Full drawing geometry — every entity in the file, so the plan
+     can be drawn the way it looks in AutoCAD: walls, blocks and
+     furniture, hatches, dimensions, the sheet frame and its text.
+     Output is a flat list of polylines in drawing units.
+     ============================================================ */
+  var CIRCLE_SEGS = 40;
+
+  function pairsOf(text) {
+    var lines = text.split(/\r\n|\r|\n/), out = [];
+    for (var i = 0; i + 1 < lines.length; i += 2) {
+      var c = parseInt(lines[i].trim(), 10);
+      if (isNaN(c)) continue;
+      out.push([c, lines[i + 1]]);
+    }
+    return out;
+  }
+
+  function sectionPairs(pairs) {
+    var out = {}, name = null, buf = null;
+    for (var i = 0; i < pairs.length; i++) {
+      var c = pairs[i][0], v = String(pairs[i][1]).trim();
+      if (c === 0 && v === 'SECTION') { name = '?'; buf = []; continue; }
+      if (c === 0 && v === 'ENDSEC') {
+        if (name && name !== '?' && buf) out[name] = (out[name] || []).concat(buf);
+        name = null; buf = null; continue;
+      }
+      if (c === 0 && v === 'EOF') break;
+      if (name === '?' && c === 2) { name = v; continue; }
+      if (buf) buf.push(pairs[i]);
+    }
+    return out;
+  }
+
+  function groupEntities(list) {
+    var out = [], cur = null;
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i][0];
+      if (c === 0) {
+        if (cur) out.push(cur);
+        cur = { type: String(list[i][1]).trim(), pairs: [] };
+      } else if (cur) {
+        cur.pairs.push([c, list[i][1]]);
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  /* POLYLINE keeps its points in following VERTEX entities */
+  function foldPolylines(ents) {
+    var out = [], i = 0;
+    while (i < ents.length) {
+      var e = ents[i];
+      if (e.type === 'POLYLINE') {
+        var verts = [], j = i + 1;
+        while (j < ents.length && ents[j].type === 'VERTEX') { verts.push(ents[j]); j++; }
+        if (j < ents.length && ents[j].type === 'SEQEND') j++;
+        e.verts = verts;
+        out.push(e); i = j; continue;
+      }
+      if (e.type === 'VERTEX' || e.type === 'SEQEND') { i++; continue; }
+      out.push(e); i++;
+    }
+    return out;
+  }
+
+  function codeNum(e, code, def) {
+    for (var i = 0; i < e.pairs.length; i++) {
+      if (e.pairs[i][0] === code) {
+        var v = parseFloat(e.pairs[i][1]);
+        return isNaN(v) ? def : v;
+      }
+    }
+    return def;
+  }
+  function codeStr(e, code) {
+    for (var i = 0; i < e.pairs.length; i++) {
+      if (e.pairs[i][0] === code) return String(e.pairs[i][1]).trim();
+    }
+    return '';
+  }
+  function codeAll(e, code) {
+    var out = [];
+    for (var i = 0; i < e.pairs.length; i++) if (e.pairs[i][0] === code) out.push(String(e.pairs[i][1]));
+    return out;
+  }
+  function entLayer(e) { return codeStr(e, 8) || '0'; }
+
+  /* ---------------- small matrix helpers (x' = a x + c y + e) ---------------- */
+  function mId() { return [1, 0, 0, 1, 0, 0]; }
+  function mMul(a, b) {
+    return [
+      a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+      a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+      a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]
+    ];
+  }
+  function mApply(m, p) {
+    return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
+  }
+
+  /* ---------------- arcs ---------------- */
+  function arcPts(cx, cy, r, a0, a1, ccw, segs) {
+    var sweep = a1 - a0;
+    if (ccw) { while (sweep <= 1e-9) sweep += Math.PI * 2; }
+    else { while (sweep >= -1e-9) sweep -= Math.PI * 2; }
+    var n = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI * 2) * (segs || CIRCLE_SEGS)));
+    var out = [];
+    for (var i = 0; i <= n; i++) {
+      var a = a0 + sweep * i / n;
+      out.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+    }
+    return out;
+  }
+  function bulgeArc(p1, p2, b) {
+    var theta = 4 * Math.atan(b);
+    var dx = p2.x - p1.x, dy = p2.y - p1.y, chord = Math.hypot(dx, dy);
+    if (!(chord > 1e-12)) return [p1, p2];
+    var d = (chord / 2) / Math.tan(theta / 2);
+    var mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+    var cx = mx + (-dy / chord) * d, cy = my + (dx / chord) * d;
+    var r = Math.hypot(p1.x - cx, p1.y - cy);
+    var a0 = Math.atan2(p1.y - cy, p1.x - cx);
+    return arcPts(cx, cy, r, a0, a0 + theta, theta > 0);
+  }
+  function vertsToPts(verts, closed) {
+    var n = verts.length, out = [];
+    if (!n) return out;
+    var last = closed ? n : n - 1;
+    for (var i = 0; i < last; i++) {
+      var p1 = verts[i], p2 = verts[(i + 1) % n];
+      out.push({ x: p1.x, y: p1.y });
+      var b = p1.bulge || 0;
+      if (Math.abs(b) > 1e-9) {
+        var seg = bulgeArc(p1, p2, b);
+        for (var k = 1; k < seg.length; k++) out.push(seg[k]);
+      }
+    }
+    if (!closed) out.push({ x: verts[n - 1].x, y: verts[n - 1].y });
+    return out;
+  }
+
+  /* LWPOLYLINE / POLYLINE vertices, in the order they appear in the file */
+  function lwVerts(e) {
+    var verts = [];
+    for (var i = 0; i < e.pairs.length; i++) {
+      var c = e.pairs[i][0], v = parseFloat(e.pairs[i][1]);
+      if (c === 10) verts.push({ x: v, y: 0, bulge: 0 });
+      else if (c === 20 && verts.length) verts[verts.length - 1].y = v;
+      else if (c === 42 && verts.length) verts[verts.length - 1].bulge = isNaN(v) ? 0 : v;
+    }
+    return verts;
+  }
+  function polyVerts(e) {
+    return (e.verts || []).map(function (v) {
+      return { x: codeNum(v, 10, 0), y: codeNum(v, 20, 0), bulge: codeNum(v, 42, 0) };
+    });
+  }
+
+  /* ---------------- text ---------------- */
+  function cleanMText(s) {
+    return String(s)
+      .replace(/\\P/g, ' ')
+      .replace(/\\[A-Za-z][^;]*;/g, '')
+      .replace(/[{}]/g, '')
+      .replace(/%%d/gi, '°')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /* ---------------- hatch boundary ---------------- */
+  /* Boundaries only (the pattern lines are skipped): they carry the wall
+     poché and the tile fill, which is most of what makes a plan look right. */
+  function hatchBoundaries(e) {
+    var P = e.pairs, idx = 0, out = [];
+    function seek(code) { while (idx < P.length && P[idx][0] !== code) idx++; }
+    function take(code) {
+      seek(code);
+      if (idx >= P.length) return null;
+      var v = parseFloat(P[idx][1]); idx++;
+      return isNaN(v) ? 0 : v;
+    }
+    var nPaths = take(91);
+    if (nPaths === null) return out;
+    nPaths = Math.round(nPaths);
+    for (var k = 0; k < nPaths && idx < P.length && k < 60; k++) {
+      var flags = take(92);
+      if (flags === null) break;
+      var pts = [];
+      if (flags & 2) {
+        var hasB = take(72);
+        var closed = take(73);
+        var nv = take(93);
+        if (nv === null) break;
+        var verts = [];
+        for (var v = 0; v < nv && idx < P.length; v++) {
+          var x = take(10); if (x === null) break;
+          var y = take(20); if (y === null) break;
+          var b = 0;
+          if (idx < P.length && P[idx][0] === 42) { b = parseFloat(P[idx][1]) || 0; idx++; }
+          verts.push({ x: x, y: y, bulge: b });
+        }
+        if (verts.length >= 3) pts = vertsToPts(verts, closed !== 0);
+      } else {
+        var ne = take(93);
+        if (ne === null) break;
+        for (var q = 0; q < ne && idx < P.length; q++) {
+          var et = take(72);
+          if (et === null) break;
+          if (et === 1) {
+            var x1 = take(10), y1 = take(20), x2 = take(11), y2 = take(21);
+            if (x1 === null || y1 === null || x2 === null || y2 === null) break;
+            pts.push({ x: x1, y: y1 }); pts.push({ x: x2, y: y2 });
+          } else if (et === 2) {
+            var cx = take(10), cy = take(20), r = take(40), a0 = take(50), a1 = take(51);
+            if (cx === null || cy === null || r === null || a0 === null || a1 === null) break;
+            var ccw = true;
+            if (idx < P.length && P[idx][0] === 73) { ccw = parseInt(P[idx][1], 10) !== 0; idx++; }
+            var ap = arcPts(cx, cy, r, a0 * Math.PI / 180, a1 * Math.PI / 180, ccw);
+            for (var ai = 0; ai < ap.length; ai++) pts.push(ap[ai]);
+          } else {
+            /* ellipse / spline edges: skip this edge */
+          }
+        }
+      }
+      if (pts.length >= 3) out.push(pts);
+    }
+    return out;
+  }
+
+  /* ---------------- the walk ---------------- */
+  function parseDrawing(text, opts) {
+    opts = opts || {};
+    var MAXP = opts.maxPaths || 150000;
+    var pairs = pairsOf(text);
+    var sec = sectionPairs(pairs);
+    var blocks = {};
+    foldPolylines(groupEntities(sec.BLOCKS || [])).forEach(function (e) {
+      if (e.type === 'BLOCK') {
+        blocks[codeStr(e, 2)] = { base: { x: codeNum(e, 10, 0), y: codeNum(e, 20, 0) }, ents: [] };
+        blocks.__cur = codeStr(e, 2);
+      } else if (e.type === 'ENDBLK') {
+        blocks.__cur = null;
+      } else if (blocks.__cur && blocks[blocks.__cur]) {
+        blocks[blocks.__cur].ents.push(e);
+      }
+    });
+    delete blocks.__cur;
+
+    var paths = [], texts = [], truncated = false, skipped = 0;
+    var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+
+    function note(p) {
+      if (p.x < b.x0) b.x0 = p.x;
+      if (p.y < b.y0) b.y0 = p.y;
+      if (p.x > b.x1) b.x1 = p.x;
+      if (p.y > b.y1) b.y1 = p.y;
+    }
+    function pushPath(layer, pts, closed, fill, m) {
+      if (!pts || pts.length < 2) { skipped++; return; }
+      if (paths.length >= MAXP) { truncated = true; return; }
+      var flat = [], prevX = null, prevY = null, keep = 0;
+      for (var i = 0; i < pts.length; i++) {
+        var q = m ? mApply(m, pts[i]) : pts[i];
+        if (!isFinite(q.x) || !isFinite(q.y)) continue;
+        if (prevX !== null && Math.abs(q.x - prevX) < 1e-9 && Math.abs(q.y - prevY) < 1e-9) continue;
+        flat.push(Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000);
+        note(q);
+        prevX = q.x; prevY = q.y; keep++;
+      }
+      if (keep < 2) { skipped++; return; }
+      paths.push({ l: layer, c: closed ? 1 : 0, f: fill ? 1 : 0, p: flat });
+    }
+
+    function emit(e, m, depth) {
+      var t = e.type, layer = entLayer(e), pts;
+      if (t === 'LINE') {
+        pushPath(layer, [{ x: codeNum(e, 10, 0), y: codeNum(e, 20, 0) }, { x: codeNum(e, 11, 0), y: codeNum(e, 21, 0) }], false, false, m);
+      } else if (t === 'LWPOLYLINE') {
+        var lv = lwVerts(e);
+        if (lv.length >= 2) pushPath(layer, vertsToPts(lv, (codeNum(e, 70, 0) & 1) === 1), (codeNum(e, 70, 0) & 1) === 1, false, m);
+      } else if (t === 'POLYLINE') {
+        var pv = polyVerts(e);
+        if (pv.length >= 2) {
+          var cl = (codeNum(e, 70, 0) & 1) === 1;
+          pushPath(layer, vertsToPts(pv, cl), cl, false, m);
+        }
+      } else if (t === 'ARC') {
+        var cx = codeNum(e, 10, 0), cy = codeNum(e, 20, 0), r = codeNum(e, 40, 0);
+        if (r > 0) pushPath(layer, arcPts(cx, cy, r, codeNum(e, 50, 0) * Math.PI / 180, codeNum(e, 51, 360) * Math.PI / 180, true), false, false, m);
+      } else if (t === 'CIRCLE') {
+        var ccx = codeNum(e, 10, 0), ccy = codeNum(e, 20, 0), cr = codeNum(e, 40, 0);
+        if (cr > 0) pushPath(layer, arcPts(ccx, ccy, cr, 0, Math.PI * 2, true), true, false, m);
+      } else if (t === 'ELLIPSE') {
+        var ex = codeNum(e, 10, 0), ey = codeNum(e, 20, 0);
+        var mx = codeNum(e, 11, 0), my = codeNum(e, 21, 0);
+        var ratio = codeNum(e, 40, 1);
+        var p0 = codeNum(e, 41, 0), p1 = codeNum(e, 42, Math.PI * 2);
+        var full = Math.abs((p1 - p0) - Math.PI * 2) < 1e-6;
+        var n = Math.max(12, Math.ceil(Math.abs(p1 - p0) / (Math.PI * 2) * CIRCLE_SEGS));
+        pts = [];
+        for (var ei = 0; ei <= n; ei++) {
+          var ta = p0 + (p1 - p0) * ei / n;
+          pts.push({
+            x: ex + mx * Math.cos(ta) - my * ratio * Math.sin(ta),
+            y: ey + my * Math.cos(ta) + mx * ratio * Math.sin(ta)
+          });
+        }
+        pushPath(layer, pts, full, false, m);
+      } else if (t === 'SPLINE') {
+        var fit = [], ctrl = [];
+        for (var si = 0; si < e.pairs.length; si++) {
+          var sc = e.pairs[si][0], sv = parseFloat(e.pairs[si][1]);
+          if (sc === 11) fit.push({ x: sv, y: 0 });
+          else if (sc === 21 && fit.length) fit[fit.length - 1].y = sv;
+          else if (sc === 10) ctrl.push({ x: sv, y: 0 });
+          else if (sc === 20 && ctrl.length) ctrl[ctrl.length - 1].y = sv;
+        }
+        var sp = fit.length >= 2 ? fit : ctrl;
+        if (sp.length >= 2) pushPath(layer, sp, false, false, m);
+      } else if (t === 'SOLID' || t === 'TRACE' || t === '3DFACE') {
+        var c1 = { x: codeNum(e, 10, 0), y: codeNum(e, 20, 0) };
+        var c2 = { x: codeNum(e, 11, 0), y: codeNum(e, 21, 0) };
+        var c3 = { x: codeNum(e, 12, 0), y: codeNum(e, 22, 0) };
+        var c4 = { x: codeNum(e, 13, 0), y: codeNum(e, 23, 0) };
+        pts = (c3.x === c4.x && c3.y === c4.y) ? [c1, c2, c3] : [c1, c2, c4, c3];
+        pushPath(layer, pts, true, true, m);
+      } else if (t === 'HATCH') {
+        hatchBoundaries(e).forEach(function (hp) { pushPath(layer, hp, true, true, m); });
+      } else if (t === 'TEXT') {
+        var tp = mApply(m || mId(), { x: codeNum(e, 10, 0), y: codeNum(e, 20, 0) });
+        var txt = codeStr(e, 1);
+        var hgt = codeNum(e, 40, 2.5);
+        if (txt && hgt > 0) {
+          note(tp); note({ x: tp.x + txt.length * hgt * 0.6, y: tp.y + hgt });
+          texts.push({ x: tp.x, y: tp.y, h: hgt, r: codeNum(e, 50, 0), s: txt });
+        }
+      } else if (t === 'MTEXT') {
+        var mp = mApply(m || mId(), { x: codeNum(e, 10, 0), y: codeNum(e, 20, 0) });
+        var body = cleanMText(codeAll(e, 3).join('') + codeStr(e, 1));
+        var mh = codeNum(e, 40, 2.5);
+        if (body && mh > 0) {
+          note(mp); note({ x: mp.x + body.length * mh * 0.6, y: mp.y + mh });
+          texts.push({ x: mp.x, y: mp.y, h: mh, r: codeNum(e, 50, 0), s: body });
+        }
+      } else if (t === 'INSERT') {
+        if (depth > 8) return;
+        var name = codeStr(e, 2);
+        var blk = blocks[name];
+        if (!blk) return;
+        var ix = codeNum(e, 10, 0), iy = codeNum(e, 20, 0);
+        var sx = codeNum(e, 41, 1), sy = codeNum(e, 42, 1);
+        var rot = codeNum(e, 50, 0) * Math.PI / 180;
+        var cols = Math.max(1, Math.round(codeNum(e, 70, 1)));
+        var rows = Math.max(1, Math.round(codeNum(e, 71, 1)));
+        var csp = codeNum(e, 44, 0), rsp = codeNum(e, 45, 0);
+        var baseM = [1, 0, 0, 1, -blk.base.x, -blk.base.y];
+        var cr = Math.cos(rot), sr = Math.sin(rot);
+        for (var ci = 0; ci < cols; ci++) {
+          for (var ri = 0; ri < rows; ri++) {
+            var ox = ci * csp, oy = ri * rsp;
+            var tx = ix + ox * cr - oy * sr;
+            var ty = iy + ox * sr + oy * cr;
+            var local = [cr * sx, sr * sx, -sr * sy, cr * sy, tx, ty];
+            var m2 = mMul(m || mId(), mMul(local, baseM));
+            for (var bi = 0; bi < blk.ents.length; bi++) emit(blk.ents[bi], m2, depth + 1);
+          }
+        }
+      } else if (t === 'DIMENSION') {
+        if (depth > 8) return;
+        var dblk = blocks[codeStr(e, 2)];
+        if (dblk) for (var di = 0; di < dblk.ents.length; di++) emit(dblk.ents[di], m, depth + 1);
+      }
+    }
+
+    var ents = foldPolylines(groupEntities(sec.ENTITIES || []));
+    for (var i = 0; i < ents.length; i++) {
+      try { emit(ents[i], mId(), 0); } catch (err) { skipped++; }
+    }
+    if (!isFinite(b.x0)) b = { x0: 0, y0: 0, x1: 0, y1: 0 };
+    return {
+      paths: paths, texts: texts, bounds: b, truncated: truncated, skipped: skipped,
+      blocks: Object.keys(blocks).length, counts: { paths: paths.length, texts: texts.length }
+    };
+  }
+
   return {
     parse: parse, detectUnit: detectUnit, toRoomGeometry: toRoomGeometry,
     tileCandidates: tileCandidates, gridIndices: gridIndices, containerIndices: containerIndices, classifyShapes: classifyShapes, decompose: decompose, isRect: isRect,
-    isAxisAligned: isAxisAligned, areaOf: areaOf, bboxOf: bboxOf, UNITS: UNITS
+    isAxisAligned: isAxisAligned, areaOf: areaOf, bboxOf: bboxOf, UNITS: UNITS,
+    parseDrawing: parseDrawing
   };
 });
 
@@ -1060,7 +1461,9 @@ nav,.btn,.toast{display:none!important}
         { id: 'r3', name: 'مطبخ', tileId: 't2', w: 320, h: 280, lShape: false, w2: 0, h2: 0,
           pattern: 'diagonal', joint: 2, wastage: 7, rotation: 0, align: 'corner', ox: 0, oy: 0, reuse: false }
       ],
-      sel: 'r1'
+      sel: 'r1',
+      plans: [],
+      planFit: 'all'
     };
   }
   var state = load();
@@ -1075,11 +1478,25 @@ nav,.btn,.toast{display:none!important}
       if (!raw) return seed();
       var s = JSON.parse(raw);
       if (!s || !s.rooms || !s.tiles || !s.rooms.length) return seed();
+      if (!s.plans) s.plans = [];
+      if (!s.planFit) s.planFit = 'all';
       return s;
     } catch (e) { return seed(); }
   }
   function save() {
-    try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
+    try {
+      localStorage.setItem(LS, JSON.stringify(state));
+    } catch (e) {
+      /* البلان ممكن يكبر على مساحة المتصفح: نشيله ونسيب الأرقام */
+      if (state.plans && state.plans.length) {
+        state.plans = [];
+        state.rooms.forEach(function (r) { r.planId = null; r.origin = null; });
+        try {
+          localStorage.setItem(LS, JSON.stringify(state));
+          toast('البلان كبير على مساحة الحفظ، فمش هيفضل بعد ما تقفل الصفحة. الأرقام اتحفظت.');
+        } catch (e2) {}
+      }
+    }
   }
 
   function tileOf(room) {
@@ -1279,10 +1696,228 @@ nav,.btn,.toast{display:none!important}
     return '<g stroke="' + COL.muted + '" stroke-width="1" fill="none" vector-effect="non-scaling-stroke">' + lines + '</g>' + texts;
   }
 
+  /* ---------------- البلان الكامل ---------------- */
+  function xmlEsc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function planById(id) {
+    return (state.plans || []).filter(function (p) { return p.id === id; })[0] || null;
+  }
+  function planForRoom(room) { return room && room.planId ? planById(room.planId) : null; }
+  function currentPlan() {
+    var r = selected();
+    return planForRoom(r) || (state.plans && state.plans[0]) || null;
+  }
+  function flatOf(pts) {
+    var out = [];
+    for (var i = 0; i < pts.length; i++) out.push(pts[i].x, pts[i].y);
+    return out;
+  }
+  function dOf(pts, sx, ox, oy) {
+    if (!pts || pts.length < 4) return '';
+    var d = '', first = true;
+    for (var i = 0; i + 1 < pts.length; i += 2) {
+      d += (first ? 'M' : 'L') + (pts[i] * sx + ox).toFixed(1) + ' ' + (pts[i + 1] * sx + oy).toFixed(1);
+      first = false;
+    }
+    return d;
+  }
+  function pathBox(p) {
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i + 1 < p.length; i += 2) {
+      if (p[i] < x0) x0 = p[i];
+      if (p[i] > x1) x1 = p[i];
+      if (p[i + 1] < y0) y0 = p[i + 1];
+      if (p[i + 1] > y1) y1 = p[i + 1];
+    }
+    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+  function roomOutlineD(room, o) {
+    o = o || { x: 0, y: 0 };
+    if (room.poly && room.poly.length >= 3) {
+      var d = 'M';
+      for (var i = 0; i < room.poly.length; i++) {
+        d += (i ? 'L' : '') + (room.poly[i].x + o.x).toFixed(1) + ' ' + (room.poly[i].y + o.y).toFixed(1);
+      }
+      return d + 'Z';
+    }
+    var out = '';
+    E.roomRects(room).forEach(function (r) {
+      out += 'M' + (r.x0 + o.x).toFixed(1) + ' ' + (r.y0 + o.y).toFixed(1) +
+        'L' + (r.x1 + o.x).toFixed(1) + ' ' + (r.y0 + o.y).toFixed(1) +
+        'L' + (r.x1 + o.x).toFixed(1) + ' ' + (r.y1 + o.y).toFixed(1) +
+        'L' + (r.x0 + o.x).toFixed(1) + ' ' + (r.y1 + o.y).toFixed(1) + 'Z';
+    });
+    return out;
+  }
+  function roomTilesD(room, o, which) {
+    var res = resultFor(room), d = '';
+    res.tiles.forEach(function (t) {
+      if (t.draw) {
+        if (t.full === which) d += dOf(flatOf(t.draw), 1, o.x, o.y);
+        return;
+      }
+      if (t.full !== which) return;
+      t.parts.forEach(function (part) { d += dOf(flatOf(part), 1, o.x, o.y); });
+    });
+    return d;
+  }
+  /* الرسمة كاملة: كل عناصر الملف، والأوض اللي اتحددت فوقها بالتقسيط */
+  function planSVG(plan, opts) {
+    opts = opts || {};
+    var bb = opts.bbox || { x0: 0, y0: 0, x1: plan.w, y1: plan.h };
+    var w = Math.max(1, bb.x1 - bb.x0), h = Math.max(1, bb.y1 - bb.y0);
+    var pad = Math.max(w, h) * 0.03;
+    var vx = bb.x0 - pad, vy = bb.y0 - pad, vw = w + pad * 2, vh = h + pad * 2;
+    var lim = { x0: vx, y0: vy, x1: vx + vw, y1: vy + vh };
+    var fills = '', strokes = '';
+    (plan.paths || []).forEach(function (p) {
+      var b = pathBox(p.p);
+      if (b.x1 < lim.x0 || b.x0 > lim.x1 || b.y1 < lim.y0 || b.y0 > lim.y1) return;
+      var s = dOf(p.p, 1, 0, 0);
+      if (p.f) fills += s; else strokes += s;
+    });
+    var tsvg = (plan.texts || []).map(function (t) {
+      if (t.x < lim.x0 || t.x > lim.x1 || t.y < lim.y0 || t.y > lim.y1) return '';
+      return '<text transform="translate(' + t.x.toFixed(1) + ' ' + t.y.toFixed(1) + ') scale(1,-1) rotate(' +
+        (t.r || 0).toFixed(1) + ')" font-size="' + Math.max(0.5, t.h).toFixed(1) + '" fill="#a29a90" ' +
+        'font-family="system-ui,sans-serif">' + xmlEsc(t.s) + '</text>';
+    }).join('');
+    var others = '', selLine = '', tilesFull = '', tilesCut = '', hits = '';
+    (opts.rooms || []).forEach(function (room) {
+      var o = room.origin || { x: 0, y: 0 };
+      var isSel = room.id === opts.sel;
+      if (opts.tiles !== false) {
+        tilesFull += roomTilesD(room, o, true);
+        tilesCut += roomTilesD(room, o, false);
+      }
+      var od = roomOutlineD(room, o);
+      if (isSel) selLine += od; else others += od;
+      hits += '<path d="' + od + '" fill="rgba(0,0,0,0)" stroke="none" data-act="sel-room" data-id="' + room.id +
+        '" style="cursor:pointer"><title>' + xmlEsc(room.name) + '</title></path>';
+    });
+    return '<svg viewBox="' + [vx, vy, vw, vh].map(function (n) { return n.toFixed(1); }).join(' ') +
+      '" role="img" aria-label="البلان كامل" preserveAspectRatio="xMidYMid meet">' +
+      '<g transform="translate(0,' + (bb.y0 + bb.y1).toFixed(1) + ') scale(1,-1)">' +
+      (fills ? '<path d="' + fills + '" fill="#f1ebe2" stroke="none"/>' : '') +
+      (strokes ? '<path d="' + strokes + '" fill="none" stroke="#b9b0a3" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>' : '') +
+      tsvg +
+      (others ? '<path d="' + others + '" fill="none" stroke="#8d8377" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' : '') +
+      (tilesFull ? '<path d="' + tilesFull + '" fill="' + COL.tile + '" stroke="' + COL.tileLine + '" stroke-width=".6" vector-effect="non-scaling-stroke"/>' : '') +
+      (tilesCut ? '<path d="' + tilesCut + '" fill="' + COL.cut + '" stroke="' + COL.cutLine + '" stroke-width=".6" vector-effect="non-scaling-stroke"/>' : '') +
+      (selLine ? '<path d="' + selLine + '" fill="none" stroke="' + COL.ink + '" stroke-width="2.4" vector-effect="non-scaling-stroke"/>' : '') +
+      hits + '</g></svg>';
+  }
+  function roomsBBox(rooms) {
+    var b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+    rooms.forEach(function (r) {
+      var o = r.origin || { x: 0, y: 0 }, rb = E.rectsBBox(E.roomRects(r));
+      if (r.poly && r.poly.length >= 3) {
+        var pb = E.polyBBox(r.poly);
+        rb = { x0: Math.min(rb.x0, pb.x0), y0: Math.min(rb.y0, pb.y0), x1: Math.max(rb.x1, pb.x1), y1: Math.max(rb.y1, pb.y1) };
+      }
+      b.x0 = Math.min(b.x0, rb.x0 + o.x); b.y0 = Math.min(b.y0, rb.y0 + o.y);
+      b.x1 = Math.max(b.x1, rb.x1 + o.x); b.y1 = Math.max(b.y1, rb.y1 + o.y);
+    });
+    return b.x0 > 1e8 ? null : b;
+  }
+  function planCard() {
+    var plan = currentPlan();
+    if (!plan) return '';
+    var rooms = state.rooms.filter(function (r) { return r.planId === plan.id; });
+    var fit = state.planFit || 'all';
+    var bb = { x0: 0, y0: 0, x1: plan.w, y1: plan.h };
+    if (fit === 'rooms') {
+      var b2 = roomsBBox(rooms);
+      if (b2) bb = b2;
+    }
+    return '<div class="card"><div class="card-h"><h2>البلان كامل</h2><span class="hint">' + xmlEsc(plan.name || '') + '</span></div>' +
+      '<div class="row" style="margin-bottom:8px">' +
+        '<button class="chip' + (fit === 'all' ? ' on' : '') + '" data-act="plan-fit" data-fit="all">الرسمة كلها</button>' +
+        '<button class="chip' + (fit === 'rooms' ? ' on' : '') + '" data-act="plan-fit" data-fit="rooms">الأوض بس</button>' +
+        '<span class="spacer"></span>' +
+        '<button class="btn ghost" data-act="del-plan" data-id="' + plan.id + '">شيل البلان</button>' +
+      '</div>' +
+      '<div class="draw plan">' + planSVG(plan, { bbox: bb, rooms: rooms, sel: state.sel, tiles: true }) + '</div>' +
+      '<div class="legend"><span><i style="background:#f1ebe2;border:1px solid #d8cfc2"></i>الرسمة الأصلية</span>' +
+        '<span><i style="background:var(--tile);border:1px solid var(--tile-line)"></i>بلاطة كاملة</span>' +
+        '<span><i style="background:var(--cut);border:1px solid var(--cut-line)"></i>مقصوصة</span>' +
+        '<span>اضغط على أوضة في البلان تختارها</span></div>' +
+      '<p class="muted" style="font-size:.78rem;margin:6px 0 0">' + fmt(rooms.length, 0) + ' ' + ar(rooms.length, P_ROOM) +
+        ' من البلان ده. الرسمة ظاهرة كاملة زي ملف الأوتوكاد، والتقسيط بيتحسب على الأوض اللي اخترتها بس.' +
+        (plan.dropped ? ' (استبعدنا ' + fmt(plan.dropped, 0) + ' عنصر صغير عشان الحجم.)' : '') + '</p></div>';
+  }
+  /* البلان حوالين الأوضة في رسمة الأوضة نفسها */
+  function roomContextD(room, bb) {
+    var plan = planForRoom(room);
+    if (!plan || !plan.paths || !plan.paths.length) return '';
+    var o = room.origin || { x: 0, y: 0 };
+    var m = Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0) * 0.6 + 20;
+    var lim = { x0: bb.x0 - m, y0: bb.y0 - m, x1: bb.x1 + m, y1: bb.y1 + m };
+    var d = '';
+    plan.paths.forEach(function (p) {
+      if (p.f) return;
+      var b = pathBox(p.p);
+      if (b.x1 - o.x < lim.x0 || b.x0 - o.x > lim.x1 || b.y1 - o.y < lim.y0 || b.y0 - o.y > lim.y1) return;
+      d += dOf(p.p, 1, -o.x, -o.y);
+    });
+    return d;
+  }
+  function roomDrawing(res, room, opt) {
+    var bb = E.rectsBBox(E.roomRects(room));
+    var o = {};
+    for (var k in (opt || {})) o[k] = opt[k];
+    if (!o.ctx) o.ctx = roomContextD(room, bb);
+    return drawing(res, room, o);
+  }
+  /* الرسمة اللي جاية من الملف، قبل الإضافة */
+  function dxfPreviewHTML() {
+    var dr = dxfState && dxfState.drawing;
+    if (!dr || !dr.paths.length) return '';
+    var f = effFactor(), b = dr.bounds;
+    var w = Math.max(1, (b.x1 - b.x0) * f), h = Math.max(1, (b.y1 - b.y0) * f);
+    var pad = Math.max(w, h) * 0.03;
+    var ox = -b.x0 * f, oy = -b.y0 * f;
+    var fills = '', strokes = '';
+    dr.paths.forEach(function (p) {
+      var s = dOf(p.p, f, ox, oy);
+      if (p.f) fills += s; else strokes += s;
+    });
+    var tsvg = (dr.texts || []).slice(0, 600).map(function (t) {
+      return '<text transform="translate(' + (t.x * f + ox).toFixed(1) + ' ' + (t.y * f + oy).toFixed(1) +
+        ') scale(1,-1) rotate(' + (t.r || 0).toFixed(1) + ')" font-size="' + Math.max(0.6, t.h * f).toFixed(1) +
+        '" fill="#a29a90" font-family="system-ui,sans-serif">' + xmlEsc(t.s) + '</text>';
+    }).join('');
+    var shapes = '';
+    dxfState.parsed.shapes.forEach(function (s, i) {
+      var g = DXF.toRoomGeometry(s, f);
+      if (g.w < 20 || g.h < 20) return;
+      var on = !!dxfState.sel[i];
+      var sx = (s.bbox.x0 - b.x0) * f, sy = (s.bbox.y0 - b.y0) * f;
+      var d = 'M' + g.pts.map(function (q) { return (q.x + sx).toFixed(1) + ' ' + (q.y + sy).toFixed(1); }).join('L') + 'Z';
+      shapes += '<path d="' + d + '" fill="' + (on ? 'rgba(164,84,47,.18)' : 'rgba(0,0,0,0)') + '" stroke="' +
+        (on ? '#a4542f' : '#c3b9ab') + '" stroke-width="' + (on ? 2 : 1) + '" vector-effect="non-scaling-stroke"' +
+        ' data-act="dxf-shape" data-i="' + i + '" style="cursor:pointer"><title>' + xmlEsc(s.layer) + '</title></path>';
+    });
+    return '<div class="card"><div class="card-h"><h2>البلان كامل</h2><span class="hint">' +
+      fmt(dr.paths.length, 0) + ' عنصر · ' + fmt((b.x1 - b.x0) * f, 0) + '×' + fmt((b.y1 - b.y0) * f, 0) + ' سم</span></div>' +
+      '<div class="draw plan"><svg viewBox="' + [(-pad).toFixed(1), (-pad).toFixed(1), (w + pad * 2).toFixed(1), (h + pad * 2).toFixed(1)].join(' ') +
+      '" role="img" aria-label="البلان كامل" preserveAspectRatio="xMidYMid meet">' +
+      '<g transform="translate(0,' + h.toFixed(1) + ') scale(1,-1)">' +
+      (fills ? '<path d="' + fills + '" fill="#f1ebe2" stroke="none"/>' : '') +
+      (strokes ? '<path d="' + strokes + '" fill="none" stroke="#b9b0a3" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>' : '') +
+      tsvg + shapes + '</g></svg></div>' +
+      '<p class="muted" style="font-size:.78rem;margin:6px 0 0">دي الرسمة كلها من الملف. اضغط على أي شكل مقفول في البلان عشان تختاره أوضة، أو علّم عليه من الجدول تحت.</p>' +
+      '</div>';
+  }
+
   function drawing(res, room, opt) {
     var rects = res.rects, bb = E.rectsBBox(rects);
     var w = bb.x1 - bb.x0, h = bb.y1 - bb.y0;
-    var pad = Math.max(w, h) * 0.16 + 12;
+    var ctxD = (opt && opt.ctx) || '';
+    var pad = Math.max(w, h) * (ctxD ? 0.26 : 0.16) + 12;
     var vx = bb.x0 - pad, vy = bb.y0 - pad, vw = w + pad * 2, vh = h + pad * 2;
     var fs = Math.max(vw, vh) / 30;
     var full = '', cut = '';
@@ -1321,6 +1956,7 @@ nav,.btn,.toast{display:none!important}
     return '<svg viewBox="' + vx.toFixed(1) + ' ' + vy.toFixed(1) + ' ' + vw.toFixed(1) + ' ' + vh.toFixed(1) +
       '" role="img" aria-label="رسم التقسيط">' +
       '<g transform="translate(0,' + (bb.y0 + bb.y1) + ') scale(1,-1)">' +
+      (ctxD ? '<path d="' + ctxD + '" fill="none" stroke="#cdc4b8" stroke-width="1" vector-effect="non-scaling-stroke"/>' : '') +
       '<path d="' + roomPath + '" fill="#faf6f0" stroke="none"/>' +
       '<path d="' + full + '" fill="' + COL.tile + '" stroke="' + COL.tileLine + '" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
       '<path d="' + cut + '" fill="' + COL.cut + '" stroke="' + COL.cutLine + '" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
@@ -1462,7 +2098,7 @@ nav,.btn,.toast{display:none!important}
         (room.useDrawn ? ' checked' : '') + '> استخدم عدد البلاطات المرسومة على البلان (' + fmt(room.drawn.count, 0) + ')</label>' : '') +
       '<div class="kv" data-live="kv-' + room.id + '">' + kvLine(res, room) + '</div>' +
       sliverNote(res) +
-      '<div class="draw" data-live="draw-' + room.id + '">' + drawing(res, room) + drawLegend(res) + startLine(room, res) + '</div>' +
+      '<div class="draw" data-live="draw-' + room.id + '">' + roomDrawing(res, room) + drawLegend(res) + startLine(room, res) + '</div>' +
       '<div class="row">' +
         '<button class="btn" data-act="dup-room" data-id="' + room.id + '">تكرار</button>' +
         '<button class="btn" data-act="pdf-room" data-id="' + room.id + '">PDF</button>' +
@@ -1576,17 +2212,13 @@ nav,.btn,.toast{display:none!important}
     var F = function (s, wt) { return (wt || '400') + ' ' + s + 'px system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif'; };
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
     g.direction = 'rtl'; g.textBaseline = 'alphabetic';
-    g.textAlign = 'right'; g.fillStyle = accent; g.font = F(30, '700');
-    g.fillText('حاسبة كميات البورسلين', W - M, M + 26);
-    g.textAlign = 'left'; g.fillStyle = muted; g.font = F(22);
-    g.fillText(todayStr(), M, M + 26);
-    g.textAlign = 'right'; g.fillStyle = ink; g.font = F(44, '700');
-    g.fillText(plain(room.name), W - M, M + 96);
-    g.fillStyle = muted; g.font = F(22);
-    g.fillText(plain(tile.name) + ' · ' + fmt(tile.a, 0) + '×' + fmt(tile.b, 0) + ' سم · فاصل ' + fmt(room.joint, 0) + ' مم', W - M, M + 132);
+    g.textAlign = 'right'; g.fillStyle = accent; g.font = F(28, '700');
+    g.fillText('حاسبة كميات البورسلين', W - M, M + 22);
+    g.textAlign = 'left'; g.fillStyle = muted; g.font = F(20);
+    g.fillText(todayStr(), M, M + 22);
 
-    var boxTop = M + 170, boxH = 790;
-    var svgStr = drawing(res, room, { noHandles: true });
+    var boxTop = M + 44, boxH = 800;
+    var svgStr = roomDrawing(res, room, { noHandles: true });
     var vb = /viewBox="([^"]+)"/.exec(svgStr);
     var v = vb ? vb[1].trim().split(/\s+/).map(Number) : [0, 0, 100, 100];
     var pw = 1500, ph = Math.round(pw * v[3] / v[2]);
@@ -1598,9 +2230,16 @@ nav,.btn,.toast{display:none!important}
       var dw = img.width * sc, dh = img.height * sc;
       g.drawImage(img, (W - dw) / 2, boxTop, dw, dh);
       URL.revokeObjectURL(url);
-      var y = pdfTable(g, room, tile, res, boxTop + dh + 46, W, M, ink, line, F);
+      /* شريط اسم الفراغ بين البلان وجدول الكميات */
+      var capY = boxTop + dh + 26;
+      g.fillStyle = '#f4ece3'; g.fillRect(M, capY, W - 2 * M, 78);
+      g.textAlign = 'right'; g.fillStyle = accent; g.font = F(32, '700');
+      g.fillText('اسم الفراغ: ' + plain(room.name), W - M - 16, capY + 50);
+      g.textAlign = 'left'; g.fillStyle = muted; g.font = F(20);
+      g.fillText(plain(tile.name) + ' · ' + fmt(tile.a, 0) + '×' + fmt(tile.b, 0) + ' سم', M + 16, capY + 50);
+      var y = pdfTable(g, room, tile, res, capY + 78, W, M, ink, line, F);
       g.textAlign = 'center'; g.fillStyle = muted; g.font = F(18);
-      g.fillText('كل المقاسات بالسنتيمتر · اتعمل من حاسبة كميات البورسلين · ' + plain(room.name) + ' · ' + todayStr(), W / 2, Math.min(H - 40, y + 46));
+      g.fillText('كل المقاسات بالسنتيمتر · اتعمل من حاسبة كميات البورسلين · ' + plain(room.name) + ' · ' + todayStr(), W / 2, H - 30);
       var blob = jpegPdf(cv.toDataURL('image/jpeg', 0.92), W, H, 595.28, 841.89);
       var slug = plain(room.name).replace(/[^\x20-\x7E]+/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       var idx = state.rooms.indexOf(room) + 1;
@@ -1618,13 +2257,14 @@ nav,.btn,.toast{display:none!important}
 
   /* ---------------- views ---------------- */
   function viewRooms() {
-    var html = '<div class="card"><div class="card-h"><h2>الأوض</h2><span class="hint">' + state.rooms.length + ' ' + ar(state.rooms.length, P_ROOM) + '</span></div>' +
-      '<button class="btn" data-act="open-dxf" style="width:100%;margin-bottom:10px">استيراد أوض من AutoCAD (DXF)</button>' +
-      state.rooms.map(roomCard).join('') +
-      '<button class="btn" data-act="add-room" style="width:100%">+ أضف أوضة</button></div>' +
-      '<div class="card"><div class="card-h"><h2>أصناف البلاط</h2><span class="hint">المقاس والكرتونة والوزن</span></div>' +
-      tileList() + '</div>' + helpCard();
-    return html;
+    var head = '<div class="card"><div class="card-h"><h2>الأوض</h2><span class="hint">' + state.rooms.length + ' ' +
+      ar(state.rooms.length, P_ROOM) + '</span></div>' +
+      '<button class="btn" data-act="open-dxf" style="width:100%">استيراد أوض من AutoCAD (DXF)</button></div>';
+    var rooms = '<div class="card">' + state.rooms.map(roomCard).join('') +
+      '<button class="btn" data-act="add-room" style="width:100%">+ أضف أوضة</button></div>';
+    var tiles = '<div class="card"><div class="card-h"><h2>أصناف البلاط</h2><span class="hint">المقاس والكرتونة والوزن</span></div>' +
+      tileList() + '</div>';
+    return head + planCard() + rooms + tiles + helpCard();
   }
 
   function tileList() {
@@ -1654,6 +2294,7 @@ nav,.btn,.toast{display:none!important}
       '<div style="font-size:.86rem;line-height:1.6;margin-top:8px">' +
       '<p style="margin:0 0 8px"><b>الخطوات:</b> اكتب مقاس الأوضة ومقاس البلاطة، اختار نوع الترصيص، حدد نسبة الهدر، وشوف الكميات في تبويب «الكميات» وراجع الحساب في «طريقة العد».</p>' +
       '<p style="margin:0 0 8px"><b>العدّ:</b> كل بلاطة بتلمس الأوضة بتتحسب بلاطة كاملة، كاملة كانت أو مقصوصة. بعدها بنضيف الهدر اللي تحدده، والكراتين = البلاطات ÷ عدد الكرتونة (بالتقريب لفوق).</p>' +
+      '<p style="margin:0 0 8px"><b>البلان:</b> لما تستورد ملف DXF بتشوف الرسمة كاملة في «البلان كامل» فوق، والأوض اللي اخترتها هي اللي بيتحسب لها تقسيط. وتقدر تشيل البلان وتسيب الأرقام.</p>' +
       '<p style="margin:0 0 8px"><b>على الموبايل:</b> افتح الملف في كروم، من القائمة اختار «إضافة إلى الشاشة الرئيسية». بيشتغل أوفلاين، والبيانات بتتحفظ على جهازك.</p>' +
       '<p style="margin:0"><b>مش موجود دلوقتي:</b> الأعمدة والفتحات والمناور، توزيع القصاصات بين الأوض، والأسعار.</p>' +
       '</div></details></div>';
@@ -1732,7 +2373,7 @@ nav,.btn,.toast{display:none!important}
       '<button class="btn primary" data-act="run-opt" style="margin-top:10px">احسب أفضل تقسيط</button>' +
       '</div>' +
       '<div class="card"><div class="card-h"><h2>رسم التقسيط</h2><span class="hint">' + esc(room.name) + '</span></div>' +
-      '<div class="draw">' + drawing(res, room) + drawLegend(res) + startLine(room, res) + '</div></div>';
+      '<div class="draw">' + roomDrawing(res, room) + drawLegend(res) + startLine(room, res) + '</div></div>';
   }
 
   function optBox() {
@@ -1918,7 +2559,7 @@ nav,.btn,.toast{display:none!important}
         '<p class="muted" style="font-size:.85rem;margin:0 0 12px">في أوتوكاد: Save As ثم DXF، أي إصدار من 2013 وطالع. الملف بيتقرا في المتصفح، ومش بيتبعت لأي سيرفر.</p>' +
         '<label class="drop"><b>اختار ملف DXF</b><span class="muted" style="font-size:.8rem">أو اسحب الملف على المكان ده</span>' +
         '<input type="file" accept=".dxf,application/dxf,text/plain" data-dxf="file"></label>' +
-        '<p class="muted" style="font-size:.78rem;margin-top:12px">بيقرا LWPOLYLINE و POLYLINE المقفولة، وبيعدّ الـINSERT والـHATCH عشان تعرف إيه اللي في الملف.</p>' +
+        '<p class="muted" style="font-size:.78rem;margin-top:12px">بيقرا الرسمة كلها: الخطوط والبولي لاين والأقواس والبلوكات والهاتش والمقاسات، فبتشوف البلان كامل زي الأوتوكاد.</p>' +
         '</div>';
     }
     var p = dxfState.parsed, u = dxfState.unit, ef = effFactor();
@@ -1998,6 +2639,7 @@ nav,.btn,.toast{display:none!important}
         : u.source === 'guess' ? 'تقدير من المقاسات' : u.source === 'manual' ? 'اختيارك' : 'افتراضي') + '</div></div></div>' +
       (p.counts.INSERT ? '<p class="muted" style="font-size:.78rem;margin:8px 0 0">فيه ' + fmt(p.counts.INSERT, 0) + ' INSERT (بلوكات) في الملف، مش بتتحول لأوض تلقائيًا.</p>' : '') +
       '</div>' +
+      dxfPreviewHTML() +
       calibCard(p, ef) +
       (p.shapes.length === 1 && !Object.keys(dxfState.sel).length ? '<div class="card"><div class="card-h"><h2>الملف فيه شكل مقفول واحد</h2></div>' +
         '<div class="note" style="margin:0">الشكل الوحيد في الملف مقاسه مش مقاس أوضة، فالأداة مش هتعدّه أوضة لوحدها. ' +
@@ -2130,16 +2772,45 @@ nav,.btn,.toast{display:none!important}
         var a2 = Math.abs(s2.area || 0);
         if (!big || a2 > Math.abs(parsed.shapes[big].area || 0)) big = i2;
       });
+      var drawing = null;
+      try { drawing = DXF.parseDrawing(String(fr.result)); } catch (e2) { drawing = null; }
       dxfState = { parsed: parsed, unit: unit, sel: c.sel, layers: c.layers, drawn: c.drawn,
         tileLayer: c.tileLayer, grid: c.grid, cls: c.cls, stat: c.stat, fileName: file.name,
-        calib: { factor: unit.factor, realw: null, ref: big } };
+        drawing: drawing, calib: { factor: unit.factor, realw: null, ref: big } };
       renderSheet();
     };
     fr.readAsText(file);
   }
 
+  /* البلان بيتحفظ مرة واحدة في الحالة، والأوض بتشاور عليه بمكانها فيه */
+  function buildPlan(f) {
+    var dr = dxfState && dxfState.drawing;
+    if (!dr || !dr.paths || !dr.paths.length) return null;
+    var b = dr.bounds, budget = 90000, used = 0, kept = 0;
+    var paths = [];
+    dr.paths.forEach(function (p) {
+      var flat = [];
+      for (var i = 0; i + 1 < p.p.length; i += 2) {
+        flat.push(Math.round((p.p[i] - b.x0) * f * 10) / 10, Math.round((p.p[i + 1] - b.y0) * f * 10) / 10);
+      }
+      if (flat.length < 4) return;
+      used += flat.length;
+      if (used > budget) return;
+      paths.push({ f: p.f, p: flat });
+      kept++;
+    });
+    var texts = (dr.texts || []).slice(0, 500).map(function (t) {
+      return { x: Math.round((t.x - b.x0) * f * 10) / 10, y: Math.round((t.y - b.y0) * f * 10) / 10,
+        h: Math.round(t.h * f * 10) / 10, r: t.r, s: t.s };
+    });
+    return { id: uid('p'), name: dxfState.fileName,
+      w: Math.round((b.x1 - b.x0) * f * 10) / 10, h: Math.round((b.y1 - b.y0) * f * 10) / 10,
+      paths: paths, texts: texts, dropped: dr.paths.length - kept, bounds: b, factor: f };
+  }
+
   function addRoomsFromDxf() {
     var p = dxfState.parsed, f = effFactor(), added = 0, idx = 0;
+    var plan = buildPlan(f);
     var ids = Object.keys(dxfState.sel).map(Number).sort(function (a, b) { return a - b; });
     ids.forEach(function (i) {
       var s = p.shapes[i];
@@ -2156,13 +2827,24 @@ nav,.btn,.toast{display:none!important}
         shapeKind: g.kind, drawn: null, useDrawn: false
       };
       if (!g.exact) room.areaNote = { bbox: (g.w * g.h) / 10000, real: g.area / 10000 };
+      if (plan) {
+        room.planId = plan.id;
+        room.origin = { x: Math.round((s.bbox.x0 - plan.bounds.x0) * f * 10) / 10,
+          y: Math.round((s.bbox.y0 - plan.bounds.y0) * f * 10) / 10 };
+      }
       state.rooms.push(room);
       state.sel = room.id;
       added++;
     });
+    if (plan) {
+      delete plan.bounds;
+      state.plans = (state.plans || []).filter(function (x) { return x.id !== plan.id; });
+      state.plans.push(plan);
+      if (state.plans.length > 3) state.plans = state.plans.slice(-3);
+    }
     closeSheet();
     render();
-    toast('اتضاف ' + added + ' ' + ar(added, P_ROOM));
+    toast('اتضاف ' + added + ' ' + ar(added, P_ROOM) + (plan ? ' والبلان كامل ظاهر فوق' : ''));
   }
 
   /* ---------------- render ---------------- */
@@ -2183,7 +2865,7 @@ nav,.btn,.toast{display:none!important}
       var kv = document.querySelector('[data-live="kv-' + room.id + '"]');
       if (kv) kv.innerHTML = kvLine(res, room);
       var dr = document.querySelector('[data-live="draw-' + room.id + '"]');
-      if (dr) dr.innerHTML = drawing(res, room) + drawLegend(res) + startLine(room, res);
+      if (dr) dr.innerHTML = roomDrawing(res, room) + drawLegend(res) + startLine(room, res);
     });
     save();
   }
@@ -2294,6 +2976,12 @@ nav,.btn,.toast{display:none!important}
     else if (act === 'flatten-room') {
       var fr2 = roomById(id);
       if (fr2) { fr2.rects = null; fr2.areaNote = null; fr2.poly = null; render(); }
+    }
+    else if (act === 'plan-fit') { state.planFit = el.dataset.fit === 'rooms' ? 'rooms' : 'all'; render(); }
+    else if (act === 'del-plan') {
+      state.plans = (state.plans || []).filter(function (x) { return x.id !== id; });
+      state.rooms.forEach(function (r) { if (r.planId === id) { r.planId = null; r.origin = null; } });
+      render(); toast('البلان اتشال، الأرقام زي ما هي');
     }
     else if (act === 'pdf-room') { pdfRoom(roomById(id)); }
     else if (act === 'copy') { copyBOQ(); }
@@ -2439,3 +3127,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 </script>
 </body>
 </html>
+
