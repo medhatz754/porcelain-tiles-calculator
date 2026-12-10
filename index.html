@@ -2136,7 +2136,34 @@ nav,.btn,.toast{display:none!important}
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
 
-  function jpegPdf(dataUrl, iw, ih, pw, ph) {
+  /* جامع النصوص: بنسجّل كل سطر بنكتبه على الكانفس، وبعدين نطلّعه طبقة نص
+     مخفية فوق الصورة، فالكميات تتححدد وتتنسخ من الـ PDF (زي ملف ممسوح ضوئيًا). */
+  function pdfTexts() {
+    var list = [];
+    return {
+      list: list,
+      add: function (str, x, y, size, align) {
+        str = String(str === undefined || str === null ? '' : str);
+        if (!str) return;
+        var est = str.length * size * 0.52;
+        var sx = align === 'right' ? x - est : align === 'center' ? x - est / 2 : x;
+        list.push({ s: str, x: sx, y: y, z: size });
+      }
+    };
+  }
+
+  /* العربي في الـ PDF بيتخزن بترتيب الشكل (يمين ← شمال)، والقارئ بيرجّعه
+     لترتيب القراءة وقت النسخ. الأرقام واللاتيني بيفضل زي ما هو. */
+  function visualOrder(s) {
+    var toks = String(s).replace(/[:\u061B\u061F]/g, ' ').split(' ').filter(function (t) { return t !== ''; });
+    toks.reverse();
+    return toks.map(function (t) {
+      return /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(t) ? t.split('').reverse().join('') : t;
+    }).join(' ');
+  }
+
+
+  function jpegPdf(dataUrl, iw, ih, pw, ph, texts) {
     var b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
     var bin = atob(b64), n = bin.length, i;
     var img = new Uint8Array(n);
@@ -2145,23 +2172,70 @@ nav,.btn,.toast{display:none!important}
     var parts = [], pos = 0, offs = {};
     function add(x) { var u = (typeof x === 'string') ? enc.encode(x) : x; parts.push(u); pos += u.length; }
     function obj(k, head) { offs[k] = pos; add(k + ' 0 obj\n' + head); }
+
+    /* كود لكل حرف، وخريطة ToUnicode بترجّعه لحرفه الصح وقت النسخ */
+    var cmapCode = {}, chars = [], nextCode = 33;
+    function codeOf(ch) {
+      if (cmapCode[ch] !== undefined) return cmapCode[ch];
+      if (nextCode > 255) return 32;
+      cmapCode[ch] = nextCode;
+      chars.push([nextCode, ch]);
+      return nextCode++;
+    }
+    var sc = pw / iw;
+    var ops = '';
+    (texts || []).forEach(function (t) {
+      var s = visualOrder(t.s), hex = '';
+      for (var k = 0; k < s.length; k++) {
+        var cu = s.charCodeAt(k);
+        if (cu < 32 || (cu >= 0xD800 && cu <= 0xDFFF)) continue;
+        var c = codeOf(s.charAt(k));
+        hex += (c < 16 ? '0' : '') + c.toString(16);
+      }
+      if (!hex) return;
+      var px = t.x * sc, py = (ih - t.y) * sc;
+      ops += 'BT /F1 ' + (t.z * sc).toFixed(2) + ' Tf 3 Tr 1 0 0 1 ' +
+        px.toFixed(2) + ' ' + py.toFixed(2) + ' Tm <' + hex + '> Tj ET\n';
+    });
+
+    var cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n' +
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n' +
+      '/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n' +
+      '1 begincodespacerange\n<00> <FF>\nendcodespacerange\n';
+    for (i = 0; i < chars.length; i += 100) {
+      var chunk = chars.slice(i, i + 100);
+      cmap += chunk.length + ' beginbfchar\n';
+      for (var q = 0; q < chunk.length; q++) {
+        var from = ('0' + chunk[q][0].toString(16).toUpperCase()).slice(-2);
+        var to = chunk[q][1].charCodeAt(0).toString(16).toUpperCase();
+        while (to.length < 4) to = '0' + to;
+        cmap += '<' + from + '> <' + to + '>\n';
+      }
+      cmap += 'endbfchar\n';
+    }
+    cmap += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+
     add('%PDF-1.4\n');
     obj(1, '<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
     obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
-    obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pw + ' ' + ph + '] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+    obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pw + ' ' + ph +
+      '] /Resources << /XObject << /Im0 4 0 R >> /Font << /F1 6 0 R >> >> /Contents 5 0 R >>\nendobj\n');
     offs[4] = pos;
     add('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + iw + ' /Height ' + ih +
       ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.length + ' >>\nstream\n');
     add(img);
     add('\nendstream\nendobj\n');
-    var content = 'q ' + pw + ' 0 0 ' + ph + ' 0 0 cm /Im0 Do Q\n';
+    var content = 'q ' + pw + ' 0 0 ' + ph + ' 0 0 cm /Im0 Do Q\n' + ops;
     offs[5] = pos;
     add('5 0 obj\n<< /Length ' + enc.encode(content).length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+    obj(6, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 7 0 R >>\nendobj\n');
+    offs[7] = pos;
+    add('7 0 obj\n<< /Length ' + enc.encode(cmap).length + ' >>\nstream\n' + cmap + 'endstream\nendobj\n');
     var xref = pos;
-    var x = 'xref\n0 6\n0000000000 65535 f \n';
-    for (i = 1; i <= 5; i++) x += ('0000000000' + offs[i]).slice(-10) + ' 00000 n \n';
+    var x = 'xref\n0 8\n0000000000 65535 f \n';
+    for (i = 1; i <= 7; i++) x += ('0000000000' + offs[i]).slice(-10) + ' 00000 n \n';
     add(x);
-    add('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    add('trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
     return new Blob(parts, { type: 'application/pdf' });
   }
 
@@ -2173,7 +2247,7 @@ nav,.btn,.toast{display:none!important}
       .replace(/[‪‬]/g, '');
   }
 
-  function pdfTable(g, room, tile, res, y0, W, M, ink, line, F) {
+  function pdfTable(g, room, tile, res, y0, W, M, ink, line, F, T) {
     var rows = [
       ['المساحة الصافية', fmt(res.roomArea / 10000, 2) + ' م²'],
       ['عدد البلاطات قبل الهدر', fmt(res.count, 0) + ' بلاطة'],
@@ -2191,8 +2265,10 @@ nav,.btn,.toast{display:none!important}
       if (i % 2 === 0) { g.fillStyle = '#fbf9f6'; g.fillRect(M, y, W - 2 * M, rh); }
       g.fillStyle = ink; g.textAlign = 'right'; g.font = F(24, '600');
       g.fillText(rows[i][0], W - M - 18, y + rh * 0.66);
+      if (T) T.add(rows[i][0], W - M - 18, y + rh * 0.66, 24, 'right');
       g.textAlign = 'left'; g.font = F(24, '700');
       g.fillText(rows[i][1], M + 18, y + rh * 0.66);
+      if (T) T.add(rows[i][1], M + 18, y + rh * 0.66, 24, 'left');
       g.strokeStyle = line; g.lineWidth = 1;
       g.beginPath(); g.moveTo(M, y + rh); g.lineTo(W - M, y + rh); g.stroke();
       y += rh;
@@ -2210,12 +2286,15 @@ nav,.btn,.toast{display:none!important}
     var g = cv.getContext('2d');
     var ink = '#1d1c1a', muted = '#736c63', accent = '#a4542f', line = '#e6e0d6';
     var F = function (s, wt) { return (wt || '400') + ' ' + s + 'px system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif'; };
+    var T = pdfTexts();
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
     g.direction = 'rtl'; g.textBaseline = 'alphabetic';
     g.textAlign = 'right'; g.fillStyle = accent; g.font = F(28, '700');
     g.fillText('حاسبة كميات البورسلين', W - M, M + 22);
+    T.add('حاسبة كميات البورسلين', W - M, M + 22, 28, 'right');
     g.textAlign = 'left'; g.fillStyle = muted; g.font = F(20);
     g.fillText(todayStr(), M, M + 22);
+    T.add(todayStr(), M, M + 22, 20, 'left');
 
     var boxTop = M + 44, boxH = 800;
     var svgStr = roomDrawing(res, room, { noHandles: true });
@@ -2235,12 +2314,16 @@ nav,.btn,.toast{display:none!important}
       g.fillStyle = '#f4ece3'; g.fillRect(M, capY, W - 2 * M, 78);
       g.textAlign = 'right'; g.fillStyle = accent; g.font = F(32, '700');
       g.fillText('اسم الفراغ: ' + plain(room.name), W - M - 16, capY + 50);
+      T.add('اسم الفراغ: ' + plain(room.name), W - M - 16, capY + 50, 32, 'right');
       g.textAlign = 'left'; g.fillStyle = muted; g.font = F(20);
       g.fillText(plain(tile.name) + ' · ' + fmt(tile.a, 0) + '×' + fmt(tile.b, 0) + ' سم', M + 16, capY + 50);
-      var y = pdfTable(g, room, tile, res, capY + 78, W, M, ink, line, F);
+      T.add(plain(tile.name) + ' · ' + fmt(tile.a, 0) + '×' + fmt(tile.b, 0) + ' سم', M + 16, capY + 50, 20, 'left');
+      var y = pdfTable(g, room, tile, res, capY + 78, W, M, ink, line, F, T);
       g.textAlign = 'center'; g.fillStyle = muted; g.font = F(18);
-      g.fillText('كل المقاسات بالسنتيمتر · اتعمل من حاسبة كميات البورسلين · ' + plain(room.name) + ' · ' + todayStr(), W / 2, H - 30);
-      var blob = jpegPdf(cv.toDataURL('image/jpeg', 0.92), W, H, 595.28, 841.89);
+      var foot = 'كل المقاسات بالسنتيمتر · اتعمل من حاسبة كميات البورسلين · ' + plain(room.name) + ' · ' + todayStr();
+      g.fillText(foot, W / 2, H - 30);
+      T.add(foot, W / 2, H - 30, 18, 'center');
+      var blob = jpegPdf(cv.toDataURL('image/jpeg', 0.92), W, H, 595.28, 841.89, T.list);
       var slug = plain(room.name).replace(/[^\x20-\x7E]+/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       var idx = state.rooms.indexOf(room) + 1;
       var name = 'tiles-' + (slug ? slug + '-' : 'room-' + idx + '-') + todayStr() + '.pdf';
